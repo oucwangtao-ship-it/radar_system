@@ -1,0 +1,22 @@
+name: build
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 配置
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: 编译
+        run: cmake --build build --config Debug
+
+      - name: 跑协议内核自测
+        run: ctest --test-dir build -C Debug --output-on-failure

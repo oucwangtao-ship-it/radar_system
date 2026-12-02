@@ -1,0 +1,16 @@
+# 目录所有权 = 评审责任
+# 把下面的用户名换成你们五个人真实的 GitHub 账号，换完这一行注释就可以删掉。
+# 生效后，改动对应目录的 PR 会自动指派给 owner 审，不需要靠人记。
+
+# 协议内核：改这里等于改三端的契约，必须 R1 审
+/libs/protocol/                @r1-protocol
+
+# 三个应用各归各人
+/apps/radar_sim/               @r2-sim
+/apps/radar_cfg/               @r3-cfg
+/apps/radar_display/           @r4-display
+
+# 构建、CI、文档：R5
+/CMakeLists.txt                @r5-integration
+/.github/                      @r5-integration
+/docs/                         @r5-integration

@@ -1,0 +1,9 @@
+# 统一换行符：仓库里一律 LF，检出到 Windows 也不转换成 CRLF。
+# 不写这个文件的话，Windows 上提交会被自动转成 CRLF，
+# 在 GitHub 上看 diff 会出现整文件"全变红"，评审时根本看不出改了什么。
+* text=auto eol=lf
+
+# 二进制类文件不做换行转换
+*.png binary
+*.jpg binary
+*.ico binary
