@@ -40,16 +40,19 @@
 
 | 组件 | 版本 | 说明 |
 |---|---|---|
-| Visual Studio | 2022 / 2026 | 只要装 "使用 C++ 的桌面开发" |
-| CMake | ≥ 3.20 | VS 自带，不必单独装 |
-| Qt | 5.15.2 | 装 Qt 时勾 MSVC 64-bit 套件，**别勾 MinGW** |
+| Visual Studio | 2019 或 2022 | 只要装 "使用 C++ 的桌面开发" |
+| CMake | ≥ 3.20 | VS 2022 自带，不必单独装 |
+| Qt | ≥ 5.12 | 勾 MSVC 64-bit 套件（如 `msvc2017_64`），**别勾 MinGW**；仅显示程序需要 |
 | Git | 任意 | 版本管理 |
+
+> 各人安装路径不同，文档不写死；CMake 能找到 Qt 即可。
+> 生成器二选一：装了 Ninja 可加 `-G Ninja`；没装就用下面的 VS 生成器命令。
 
 ### 怎么建工程（两条路，选一条）
 
 **路线 A：直接用 Visual Studio 打开文件夹**（最省事）
 
-VS 原生支持 CMake：`文件 → 打开 → 文件夹`，选中 `radar_system/`，它会自己配置。
+VS 原生支持 CMake：`文件 → 打开 → 文件夹`，选中仓库根 `Project/`，它会自己配置。
 调试直接在 VS 里下断点。
 
 **路线 B：命令行**
@@ -57,22 +60,25 @@ VS 原生支持 CMake：`文件 → 打开 → 文件夹`，选中 `radar_system
 打开 **Developer PowerShell for VS**（不是普通 PowerShell，环境变量不一样）：
 
 ```powershell
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
-cmake --build build
-ctest --test-dir build --output-on-failure
+cmake -S . -B build -A x64
+cmake --build build --config Debug
+ctest --test-dir build -C Debug --output-on-failure
 ```
 
-> 踩坑记录：如果 `cmake` 报 `No CMAKE_CXX_COMPILER could be found`，
-> 九成是没在 Developer 环境里跑（`cl.exe` 不在 PATH）。
-> 用普通终端时，`PATH` 里混入了非 Windows 路径也会导致这个错——
-> 这就是为什么建议用 Developer PowerShell。
+> 踩坑记录：
+> - `cmake` 报 `No CMAKE_CXX_COMPILER could be found`：九成是没在 Developer 环境里跑（`cl.exe` 不在 PATH）。
+> - 没装 Ninja 时 `-G Ninja` 会报找不到 ninja；去掉它，改用 VS 生成器（`-A x64`）。
+> - 普通终端里 `PATH` 混入非 Windows 路径也会导致找不到编译器。
 
 ### 验收
 
 ```powershell
-cmake --build build
-build\libs\protocol\test_protocol.exe
+cmake --build build --config Debug
+.\build\libs\protocol\Debug\test_protocol.exe
 ```
+
+> VS 多配置生成器的可执行文件比单配置生成器**多一层 `Debug\`**：
+> 是 `build\libs\protocol\Debug\test_protocol.exe`，不是 `build\libs\protocol\test_protocol.exe`。
 
 看到 `通过 43 项，失败 0 项` 才算环境通了。
 
@@ -442,7 +448,7 @@ for (auto& t : sortedTracks)
 
 | 步骤 | 状态 | 产物 |
 |---|---|---|
-| 1 环境 | ✅ 已验证 | VS2026 + CMake 4.3 + Qt5.15.2 |
+| 1 环境 | ✅ 已验证 | VS2022/CMake/Qt 已跑通（版本按各人安装） |
 | 2 骨架 | ✅ | `radar_system/` |
 | 3 协议内核 | ✅ 43 项测试全过 | `libs/protocol/` |
 | 4 UDP 收发 | ⬜ 下一步 | — |

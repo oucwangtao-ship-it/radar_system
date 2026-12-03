@@ -4,13 +4,25 @@
 
 当前进度：**协议内核已完成并通过 43 项自测**，下一步是 UDP 收发。
 
+## 环境要求
+
+| 组件 | 要求 |
+|---|---|
+| CMake | ≥ 3.20 |
+| Qt | ≥ 5.12（仅 `radar_display` 需要；协议内核只用标准库） |
+| 编译器 | MSVC 2019 或 2022，装"使用 C++ 的桌面开发" |
+| 生成器 | VS 生成器（`-A x64`）或 Ninja，任选 |
+
+> 各人 Qt 安装路径不同，文档不写死路径；CMake 能找到即可。
+> 生成器二选一：装了 Ninja 可加 `-G Ninja`；没装就用下面的 VS 生成器命令。
+
 ## 快速开始
 
 ```powershell
-# 在 Developer PowerShell for VS 里执行
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
-cmake --build build
-build\libs\protocol\test_protocol.exe
+# 在仓库根 Project\ 下执行；普通 PowerShell 即可
+cmake -S . -B build -A x64
+cmake --build build --config Debug
+.\build\libs\protocol\Debug\test_protocol.exe
 ```
 
 期望输出结尾：
@@ -19,6 +31,9 @@ build\libs\protocol\test_protocol.exe
 通过 43 项，失败 0 项
 协议内核自测：全部通过
 ```
+
+> 注意 `Debug\` 这一层：VS 多配置生成器的产物在 `build\libs\protocol\Debug\` 下；
+> 用 Ninja 这类单配置生成器则在 `build\libs\protocol\` 下。
 
 ## 目录
 
