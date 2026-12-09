@@ -14,7 +14,13 @@ enable_testing()
 
 add_subdirectory(libs/protocol)
 
-# 三个应用在后续步骤里逐步打开：
-# add_subdirectory(apps/radar_sim)
-# add_subdirectory(apps/radar_cfg)
-# add_subdirectory(apps/radar_display)
+# Qt 应用。只用 Core + Network 的（仿真器/配置端）不依赖 Widgets，
+# 依赖 Widgets 的（显示端）到那一步再单独加组件。
+option(RADAR_WITH_APPS "构建 Qt 应用（需要 Qt5）" ON)
+
+if (RADAR_WITH_APPS)
+    find_package(Qt5 5.15 REQUIRED COMPONENTS Core Network)
+    add_subdirectory(sim)
+    # add_subdirectory(console)
+    # add_subdirectory(display)
+endif()

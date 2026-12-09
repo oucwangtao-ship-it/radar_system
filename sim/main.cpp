@@ -1,0 +1,121 @@
+// ---------------------------------------------------------------------------
+// radar_sim —— 雷达仿真器
+// 第 1 步目标：起得来、收得到、看得懂。
+//   1. 绑定 UDP 端口（默认 127.0.0.1:0x1888 = 6280）
+//   2. 收到任何包先交给 libproto 解码
+//   3. 解码成功打印报文名/序号/载荷长度；失败计入非法包并打印
+// 这一步**不回应**任何命令——回应在下一步（状态机 + 0xF000）里做。
+// ---------------------------------------------------------------------------
+#include <QCommandLineParser>
+#include <QCoreApplication>
+#include <QDebug>
+#include <QHostAddress>
+#include <QUdpSocket>
+
+#include <cstdint>
+#include <cstdio>
+
+#include "log.h"
+#include "protocol/codec.h"
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+namespace {
+
+// 协议文档：雷达侧端口 0x1888（指挥中心发给雷达的入口）
+constexpr quint16 kDefaultPort = 0x1888;
+
+}  // namespace
+
+int main(int argc, char* argv[]) {
+    // 关掉 stderr 缓冲：日志重定向到文件时也能逐行实时可见。
+    // 不关的话，联调时会误以为"没收到包"，其实只是还没刷盘。
+    std::setvbuf(stderr, nullptr, _IONBF, 0);
+
+#ifdef _WIN32
+    // 不设成 UTF-8 的话，中文日志在 Windows 控制台会变乱码
+    SetConsoleOutputCP(CP_UTF8);
+#endif
+
+    QCoreApplication app(argc, argv);
+    QCoreApplication::setApplicationName("radar_sim");
+
+    // 日志：stderr + radar_sim.log（当前目录），逐行 flush
+    radar::log::init();
+
+    QCommandLineParser parser;
+    parser.setApplicationDescription("iEye 雷达仿真器");
+    parser.addHelpOption();
+    const QCommandLineOption portOpt({"p", "port"},
+                                     "监听端口，默认 0x1888（6280）",
+                                     "port",
+                                     QString::number(kDefaultPort));
+    const QCommandLineOption addrOpt({"a", "addr"},
+                                     "监听地址，默认 127.0.0.1",
+                                     "addr",
+                                     QStringLiteral("127.0.0.1"));
+    parser.addOption(portOpt);
+    parser.addOption(addrOpt);
+    parser.process(app);
+
+    bool portOk = false;
+    // toUShort 的第二个参数 0 表示自动识别 0x 前缀，所以可以写 0x1888
+    const quint16 port = parser.value(portOpt).toUShort(&portOk, 0);
+    if (!portOk) {
+        qCritical().noquote() << "端口参数不合法：" << parser.value(portOpt);
+        return 2;
+    }
+    const QHostAddress addr(parser.value(addrOpt));
+
+    QUdpSocket sock;
+    if (!sock.bind(addr, port)) {
+        qCritical().noquote() << "绑定失败：" << sock.errorString()
+                              << "（端口被别人占用？先查 netstat -ano | findstr 6280）";
+        return 1;
+    }
+    qInfo().noquote() << QString("radar_sim 启动｜监听 %1:%2（0x%3）")
+                             .arg(addr.toString())
+                             .arg(sock.localPort())
+                             .arg(QString::number(sock.localPort(), 16).toUpper());
+
+    quint64 goodCount = 0;
+    quint64 badCount = 0;
+
+    QObject::connect(&sock, &QUdpSocket::readyRead, [&] {
+        while (sock.hasPendingDatagrams()) {
+            QByteArray buf;
+            buf.resize(static_cast<int>(sock.pendingDatagramSize()));
+            QHostAddress peer;
+            quint16 peerPort = 0;
+            const qint64 n = sock.readDatagram(buf.data(), buf.size(), &peer, &peerPort);
+            if (n <= 0) {
+                continue;
+            }
+
+            radar::proto::PacketView v{};
+            if (!radar::proto::decode(reinterpret_cast<const uint8_t*>(buf.constData()),
+                                      static_cast<size_t>(n), v)) {
+                ++badCount;
+                qWarning().noquote() << QString("非法包 %1 字节，来自 %2:%3（累计非法 %4）")
+                                            .arg(n)
+                                            .arg(peer.toString())
+                                            .arg(peerPort)
+                                            .arg(badCount);
+                continue;
+            }
+
+            ++goodCount;
+            qInfo().noquote() << QString("[#%1] %2 seq=%3 载荷=%4B 来自 %5:%6")
+                                     .arg(goodCount)
+                                     .arg(radar::proto::msgName(v.head.msg_id))
+                                     .arg(static_cast<int>(v.head.seq))
+                                     .arg(static_cast<qulonglong>(v.payload_len))
+                                     .arg(peer.toString())
+                                     .arg(peerPort);
+        }
+    });
+
+    return app.exec();
+}

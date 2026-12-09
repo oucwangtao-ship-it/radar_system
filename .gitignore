@@ -9,3 +9,6 @@ out/
 *.ilk
 *.exe
 *.lib
+
+# 运行日志
+*.log
