@@ -17,6 +17,8 @@
 
 #include "log.h"
 #include "protocol/codec.h"
+#include "protocol/messages.h"
+#include "radar_sim.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -83,6 +85,9 @@ int main(int argc, char* argv[]) {
     quint64 goodCount = 0;
     quint64 badCount = 0;
 
+    radar::sim::RadarSim sim;
+    quint32 txCounter = 0;
+
     QObject::connect(&sock, &QUdpSocket::readyRead, [&] {
         while (sock.hasPendingDatagrams()) {
             QByteArray buf;
@@ -107,13 +112,41 @@ int main(int argc, char* argv[]) {
             }
 
             ++goodCount;
-            qInfo().noquote() << QString("[#%1] %2 seq=%3 载荷=%4B 来自 %5:%6")
+            const radar::sim::CommandOutcome outcome =
+                sim.onMessage(v.head.seq, v.head.msg_id, v.payload, v.payload_len);
+
+            if (!outcome.isCommand) {
+                qInfo().noquote() << QString("[#%1] %2 seq=%3 载荷=%4B（非命令，暂不处理）")
+                                         .arg(goodCount)
+                                         .arg(radar::proto::msgName(v.head.msg_id))
+                                         .arg(static_cast<int>(v.head.seq))
+                                         .arg(static_cast<qulonglong>(v.payload_len));
+                continue;
+            }
+
+            // 应答：0xF000，result 由状态机给出，seq 沿用命令的 seq 以便对端配对
+            radar::proto::AckPayload ack{};
+            ack.cmd_msg_id = v.head.msg_id;
+            ack.result     = outcome.result;
+
+            uint8_t ackBuf[64];
+            const std::size_t ackLen = radar::proto::encodeMsg(
+                radar::proto::MSG_ACK, ack, v.head.seq, ++txCounter, ackBuf, sizeof(ackBuf));
+            if (ackLen > 0) {
+                // 回给谁：直接回发送方地址与端口，单机回环和跨机都能用
+                sock.writeDatagram(reinterpret_cast<const char*>(ackBuf),
+                                   static_cast<qint64>(ackLen), peer, peerPort);
+            }
+
+            qInfo().noquote() << QString("[#%1] %2 seq=%3 → 结果=%4 状态=%5 %6%7")
                                      .arg(goodCount)
                                      .arg(radar::proto::msgName(v.head.msg_id))
                                      .arg(static_cast<int>(v.head.seq))
-                                     .arg(static_cast<qulonglong>(v.payload_len))
-                                     .arg(peer.toString())
-                                     .arg(peerPort);
+                                     .arg(static_cast<int>(outcome.result))
+                                     .arg(QString::fromUtf8(sim.stateName()))
+                                     .arg(outcome.duplicate ? QStringLiteral("（重复包，未重复执行） ")
+                                                            : QString())
+                                     .arg(QString::fromUtf8(outcome.note));
         }
     });
 

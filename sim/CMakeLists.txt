@@ -1,4 +1,7 @@
-add_executable(radar_sim main.cpp)
+add_executable(radar_sim
+    main.cpp
+    radar_sim.cpp
+)
 
 # protocol 是只读依赖：任何三端共用的字节处理都不许在 sim 里重写
 target_link_libraries(radar_sim PRIVATE protocol Qt5::Core Qt5::Network)
