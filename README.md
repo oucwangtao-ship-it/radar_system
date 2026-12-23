@@ -79,10 +79,12 @@ tools/
   probe.py          Python 独立协议探针（与 C++ 交叉验证）
 docs/
   step-by-step.md   从零实现的分步教程
-  test-cases.md     测试用例与执行记录
+  test-cases.md     测试用例与执行记录（69 条）
   demo-script.md    演示脚本
   report.md         项目报告
   acceptance.md     验收记录
+  strike-ui-spec.md 目标打击界面与交互规范
+  change-log.md     需求与协议变更记录
 ```
 
 ## 仿真器当前能力
