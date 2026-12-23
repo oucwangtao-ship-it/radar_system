@@ -16,7 +16,10 @@ jobs:
         # 不写死 -G 版本：GitHub 的 windows-latest 镜像升级过 VS 大版本（2022 → 2026），
         # 写死生成器会直接报 "could not find any instance of Visual Studio"。
         # 交给 CMake 自己挑镜像里最新的 VS，镜像再升级也不会挂。
-        run: cmake -S . -B build -A x64
+        #
+        # RADAR_WITH_APPS=OFF：CI 镜像里没有 Qt5，暂不构建 Qt 应用。
+        # TODO(S3)：给 CI 装 Qt 5.15.2（install-qt-action），把 sim/console/display 纳入编译验证。
+        run: cmake -S . -B build -A x64 -DRADAR_WITH_APPS=OFF
 
       - name: 编译
         run: cmake --build build --config Debug
