@@ -1,6 +1,6 @@
 # 测试用例与执行记录
 
-> 版本：v0.2（2026-12-23） 负责人：E
+> 版本：v0.3（2026-12-23） 负责人：E
 > 协议版本：iEye 系列雷达与指挥中心通信协议 V1.00.07（冻结契约）
 > 状态标记：✅ 通过 / ❌ 失败 / ⏸ 阻塞或待测。
 > 历史记录只追加不覆盖；失败/阻塞用例保留，修复后追加复测行。
@@ -14,17 +14,17 @@
 | 协议自测判定 | 退出码 0；输出末尾 `通过 43 项，失败 0 项`、`协议内核自测：全部通过`；`ctest` `1/1 Passed` |
 | 仿真器探针命令 | 启动 `radar_sim.exe` 后，另开终端运行 `python tools\probe.py cmd <msg_id> [-t <task>] [-s <seq>]` |
 | 证据规范 | 输出原文与日志/截图留存个人证据区（不提交仓库），报告引用时贴原文末尾 |
-| 当前核对版本 | `39bc03d`（已合并 `origin/main` `8c18473`） |
+| 当前核对版本 | `98c7b62`（合并 `origin/main` `8c18473` 后，已全量编译 `protocol` + `radar_sim`） |
 
 ## 2. 用例总览
 
 | 模块 | 编号前缀 | 数量 | 当前状态 | 对应验收项 |
 |---|---|---|---|---|
 | 协议内核（9 分组） | `TC-PROTO-*` | 43 | ✅ 43/43 通过 | AC-01 |
-| 端到端与仿真闭环 | `TC-E2E-*` | 14 | ⏸ 待实测（见第 7 节阻塞） | AC-02 / AC-03 / AC-06 |
+| 端到端与仿真闭环 | `TC-E2E-*` | 14 | 🟡 6 通过 / 1 失败 / 7 待测 | AC-02 / AC-03 / AC-06 |
 | 显示/配置/打击界面 | `TC-UI-*` | 7 | ⏸ 待 `console/`、`display/` 落地 | AC-07 |
 | 性能、稳定性与日志 | `TC-NFR-*` | 5 | ⏸ 待联调闭环 | AC-02 / AC-04 / AC-05 / AC-06 |
-| **合计** | | **69**（含集成/系统 26 条） | **43 通过 / 26 待测** | |
+| **合计** | | **69**（含集成/系统 26 条） | **49 通过 / 1 失败 / 19 待测** | |
 
 ---
 
@@ -146,19 +146,19 @@
 | 编号 | 对应报文/需求 | 前置条件 | 操作步骤 | 期望结果 | 实测结果 | 状态 | 执行人/日期 |
 |---|---|---|---|---|---|---|---|
 | TC-E2E-001 | `0x3001` 单目标回环 | `radar_sim` 实现 `0x3001` 并监听 `127.0.0.1:0x1888` | 启动仿真器发 1 条航迹 → 接收端调用 `decode()` + `asPayload<TrackPayload>()` | 整包 121 B；`track_id`/斜距/方位/速度与发送值一致，校验通过，`seq` 单调递增 | 待测 | ⏸ 待 `sim/` 第 4 步 | E / — |
-| TC-E2E-002 | 状态机合法迁移（`0x1004`/`0x1005`/`0x1003` + `0xF000`） | `radar_sim` 启动（默认待机、已展开） | 依次执行：`python tools/probe.py cmd 0x1004 -s 1` → `0x1005 -t 1 -s 2` → `0x1005 -t 0 -s 3` → `0x1003 -s 4` | 4 次均收到 53 B 的 `0xF000`，`result=1`，`seq` 与请求一致；状态依次：待机→搜索→跟踪→搜索→待机 | 待测 | ⏸ 待 Qt 5.15 兼容确认 | E / — |
-| TC-E2E-003 | 状态机非法迁移拒绝对照（`0x1005`/`0x1008`） | `radar_sim` 处于待机且已展开 | 1) 发 `0x1005 -t 1 -s 10`（待机直接跟踪）；2) 发 `0x1008 -t 0 -s 11`（撤收）；3) 发 `0x1004 -s 12`（撤收后搜索）；4) 发 `0x1008 -t 1 -s 13`（展开）→ `0x1004 -s 14` | 步骤 1 返回 `result=-1`（保持待机）；步骤 2 返回 `1`；步骤 3 返回 `-1`（拒绝搜索）；步骤 4 两步均返回 `1` 并转入搜索 | 待测 | ⏸ 待 Qt 5.15 兼容确认 | E / — |
-| TC-E2E-004 | `0x1008` 撤收中断搜索/跟踪 | `radar_sim` 处于搜索或跟踪状态 | 发 `python tools/probe.py cmd 0x1008 -t 0 -s 20` | 返回 `0xF000(result=1)`，状态强制回待机且 `deployed=false` | 待测 | ⏸ 待 Qt 5.15 兼容确认 | E / — |
-| TC-E2E-005 | 超时重发去重（同 `(device_id, msg_id, seq)` 3 秒内） | `radar_sim` 运行中 | 1 秒内连续两次执行 `python tools/probe.py cmd 0x1004 -s 30`；等待 >3 秒后再次发送同 `seq=30` | 第 1 次执行并返 `result=1`；3 秒内第 2 次直接回上次结果且日志标"重复包，未重复执行"；3 秒后第 3 次按新命令执行 | 待测 | ⏸ 待 Qt 5.15 兼容确认 | E / — |
-| TC-E2E-006 | 去重键隔离回归（3 秒内同 `seq` 不同 `msg_id`） | `radar_sim` 处于待机状态 | 1 秒内连续执行 `python tools/probe.py cmd 0x1004 -s 31` 与 `python tools/probe.py cmd 0x1005 -t 1 -s 31` | 第 2 条因 `msg_id` 不同不应被判重复，应进入跟踪状态并返回 `cmd_msg_id=0x1005, result=1`（见 DEF-002，当前代码预期会暴露缺陷） | 待测 | ⏸ 关联 DEF-002 | E / — |
-| TC-E2E-007 | 非法包拦截计数与双写日志 | `radar_sim` 启动，日志写 `radar_sim.log` | 向 `127.0.0.1:0x1888` 发送 3 类非法包：① 非 `"HRGK"` 魔数；② 截断包；③ 篡改 1 bit 校验错包 | 3 包均被丢弃且不回 `0xF000`；stderr 与 `radar_sim.log` 均实时打印 `[WARN ]` 与递增的"累计非法 1/2/3" | 待测 | ⏸ 待 Qt 5.15 兼容确认 | E / — |
+| TC-E2E-002 | 状态机合法迁移（`0x1004`/`0x1005`/`0x1003` + `0xF000`） | `radar_sim` 启动（默认待机、已展开） | 依次执行：`python tools/probe.py cmd 0x1004 -s 1` → `0x1005 -t 1 -s 2` → `0x1005 -t 0 -s 3` → `0x1003 -s 4` | 4 次均收到 53 B 的 `0xF000`，`result=1`，`seq` 与请求一致；状态依次：待机→搜索→跟踪→搜索→待机 | 4 次均返回 53 B `0xF000`、`result=1`，状态流转一致（`e2e_summary.log`） | ✅ 通过 | E / 2026-12-23 |
+| TC-E2E-003 | 状态机非法迁移拒绝对照（`0x1005`/`0x1008`） | `radar_sim` 处于待机且已展开 | 1) 发 `0x1005 -t 1 -s 10`（待机直接跟踪）；2) 发 `0x1008 -t 0 -s 11`（撤收）；3) 发 `0x1004 -s 12`（撤收后搜索）；4) 发 `0x1008 -t 1 -s 13`（展开）→ `0x1004 -s 14` | 步骤 1 返回 `result=-1`（保持待机）；步骤 2 返回 `1`；步骤 3 返回 `-1`（拒绝搜索）；步骤 4 两步均返回 `1` 并转入搜索 | 实测返回：`-1 / 1 / -1 / 1 / 1`，与期望逐项一致（`e2e_summary.log`） | ✅ 通过 | E / 2026-12-23 |
+| TC-E2E-004 | `0x1008` 撤收中断搜索/跟踪 | `radar_sim` 处于搜索或跟踪状态 | 发 `python tools/probe.py cmd 0x1008 -t 0 -s 20` | 返回 `0xF000(result=1)`，状态强制回待机且 `deployed=false` | 撤收返 `1`，随后发 `0x1004` 被拒返 `-1`，重新展开返 `1`（`e2e_summary.log`） | ✅ 通过 | E / 2026-12-23 |
+| TC-E2E-005 | 超时重发去重（同 `(device_id, msg_id, seq)` 3 秒内） | `radar_sim` 运行中 | 1 秒内连续两次执行 `python tools/probe.py cmd 0x1004 -s 30`；等待 >3 秒后再次发送同 `seq=30` | 第 1 次执行并返 `result=1`；3 秒内第 2 次直接回上次结果且日志标"重复包，未重复执行"；3 秒后第 3 次按新命令执行 | 17:05:39 第 1 次转入搜索、第 2 次标"重复包，未重复执行"；3.2s 后 17:05:42 第 3 次正常执行（`radar_sim.log`） | ✅ 通过 | E / 2026-12-23 |
+| TC-E2E-006 | 去重键隔离回归（3 秒内同 `seq` 不同 `msg_id`） | `radar_sim` 处于待机状态 | 1 秒内连续执行 `python tools/probe.py cmd 0x1004 -s 31` 与 `python tools/probe.py cmd 0x1005 -t 1 -s 31` | 第 2 条因 `msg_id` 不同不应被判重复，应进入跟踪状态并返回 `cmd_msg_id=0x1005, result=1` | 实测日志：`[#18] CMD_TRACK(0x1005) seq=31 → 结果=1 状态=搜索 （重复包，未重复执行）`，未转入跟踪，复现 DEF-002（`radar_sim.log`） | ❌ 失败 | E / 2026-12-23 |
+| TC-E2E-007 | 非法包拦截计数与双写日志 | `radar_sim` 启动，日志写 `radar_sim.log` | 向 `127.0.0.1:0x1888` 发送 3 类非法包：① 非 `"HRGK"` 魔数；② 截断包；③ 篡改 1 bit 校验错包 | 3 包均被丢弃且不回 `0xF000`；stderr 与 `radar_sim.log` 均实时打印 `[WARN ]` 与递增的"累计非法 1/2/3" | 3 包均无回包；`radar_sim.log` 实时输出 `[WARN ] 非法包 ...（累计非法 1/2/3）` | ✅ 通过 | E / 2026-12-23 |
 | TC-E2E-008 | `0x3002` 状态报文 50 Hz 周期与 10 Hz 可配 | `radar_sim` 实现 `0x3002` 发送 | 1) 默认配置抓包 10 秒统计 `0x3002` 包数；2) 改为 10 Hz 配置再抓包 10 秒 | 默认 10 秒收包在 `480–520` 之间（≈50 Hz），整包 200 B；10 Hz 模式在 `95–105` 之间，`work_state` 与当前状态一致 | 待测 | ⏸ 待 `sim/` 第 3 步 | E / — |
 | TC-E2E-009 | 静默区配置与回读（`0x2091`/`0x2092`） | `radar_sim` 与 `console` 支持静默区 | 下发静默区 `0x2091`（如 30.00°–60.00°，即 `3000–6000`）→ 发 `0xF001` 查询 `0x2092` → 让目标穿过该扇区 | 回读起止角与下发一致；目标位于 30°–60° 扇区内时不再上报 `0x3001`，离开后恢复上报 | 待测 | ⏸ 待 `sim/`、`console/` | E / — |
 | TC-E2E-010 | 雷达位置与误差补偿配置/回读（`0x2011`/`0x2012`） | `radar_sim` 与 `console` 支持位置配置 | 配置经度/纬度/海拔并下发 `0x2011` → 查询 `0x2012` 并检查后续 `0x3001`/`0x3002` | `0x2012` 回读值与设置值误差 ≤ 1e-5；后续航迹/状态报文中雷达经纬高同步更新 | 待测 | ⏸ 待 `sim/`、`console/` | E / — |
 | TC-E2E-011 | 雷达 IP 批量模式配置与提示（`0x2081`） | `console` 实现 IP 配置页 | 填写批量模式 IP/掩码/网关/端口并下发 `0x2081` | 报文 `config_mode=0x00` 校验通过；界面明确提示"需下电重启生效"；不写死真实网卡地址 | 待测 | ⏸ 待 `console/` | E / — |
 | TC-E2E-012 | `console` 命令超时重发（1 s × 3 次） | 停止 `radar_sim`（模拟断链） | 在配置端点击"搜索"下发 `0x1004` | 每隔 ~1 s 自动重发同 `seq` 命令，共重发 3 次后界面提示"通信超时/失败"；中途恢复 `radar_sim` 则立即收到 `0xF000` 并成功 | 待测 | ⏸ 待 `console/` | E / — |
 | TC-E2E-013 | 多目标持续上报（≥10 批） | `radar_sim` 加载 ≥10 目标想定 | 连续运行 5 分钟，统计每个 `track_id` 报文序列与字段合法性 | ≥10 个批号持续更新，无重号、无非法校验包，方位在 `[0,360)`、距离在探测范围内 | 待测 | ⏸ 待 `sim/` 第 4 步 | E / — |
-| TC-E2E-014 | 端口与 IP 配置化（禁硬编码） | 启动 `radar_sim` 带 `-a 127.0.0.1 -p 16280` | 用 `probe.py --port 16280` 发 `0x1004` | 仿真器成功绑定 `16280` 并返回 `0xF000(result=1)`；默认端口无占用冲突 | 待测 | ⏸ 待 Qt 5.15 兼容确认 | E / — |
+| TC-E2E-014 | 端口与 IP 配置化（禁硬编码） | 启动 `radar_sim` 带 `-a 127.0.0.1 -p 16280` | 用 `probe.py --port 16280` 发 `0x1004` | 仿真器成功绑定 `16280` 并返回 `0xF000(result=1)`；默认端口无占用冲突 | `probe.py cmd 0x1004 -s 50 --port 16280` 收到 53 B 应答 `被响应命令=0x1004 结果=1`（`e2e_summary.log`） | ✅ 通过 | E / 2026-12-23 |
 
 ### 5.2 界面与交互用例（`TC-UI-*`，7 条）
 
@@ -190,6 +190,7 @@
 |---|---|---|---|---|---|
 | 2026-12-03 | `9d53d24` | `TC-PROTO-*` 全部 43 项 | `.\build\libs\protocol\Debug\test_protocol.exe` | 通过 43 项，失败 0 项，退出码 0 | `selftest.log`（个人证据区留存） |
 | 2026-12-23 | `39bc03d`（合并 `origin/main` `8c18473` 后复测） | `TC-PROTO-*` 全部 43 项 + `ctest` | `cmake -S . -B build -A x64 -DRADAR_WITH_APPS=OFF` → `cmake --build build --config Debug` → `.\build\libs\protocol\Debug\test_protocol.exe` → `ctest --test-dir build -C Debug --output-on-failure` | `通过 43 项，失败 0 项`、`协议内核自测：全部通过`；`100% tests passed, 0 tests failed out of 1` | 终端实测原文（见进度记录） |
+| 2026-12-23 | `98c7b62`（全量构建 `RADAR_WITH_APPS=ON`） | `TC-PROTO-*`（43 项）+ `TC-E2E-002`–`007`、`014`（7 项） | `cmake -S . -B build -A x64 -DRADAR_WITH_APPS=ON -DCMAKE_PREFIX_PATH="<Qt5.15路径>"` → Debug 构建 → `test_protocol.exe` + `ctest` + 自动化 E2E 探针脚本 | 协议自测 `通过 43 项，失败 0 项`、`ctest` 1/1 Passed；`radar_sim` E2E：**6 通过 / 1 失败**（`TC-E2E-006` 实测复现 `DEF-002`） | `e2e_summary.log`、`radar_sim.log`（个人证据区留存） |
 
 环境：按 `README.md` 要求（Windows / MSVC 2019 或 2022 / CMake ≥ 3.20）。
 
@@ -200,6 +201,6 @@
 | 编号 | 归属 | 位置 | 现象与风险 | 建议处理 | 状态 |
 |---|---|---|---|---|---|
 | DEF-001 | A | `CMakeLists.txt`（第 22 行） | `find_package(Qt5 5.15 REQUIRED COMPONENTS Core Network)` 要求 Qt ≥ 5.15，但 `sim/` 仅用 `QCoreApplication`/`QUdpSocket`/`QCommandLineParser`/`QDateTime`，导致 Qt 5.12 环境无法编译 `radar_sim` | 将版本约束放宽为 `Qt5 5.12`（或与团队统一升级 Qt 最低要求并在 `docs/step-by-step.md` 同步） | ⏸ 待 A 确认 |
-| DEF-002 | B | `sim/radar_sim.h`、`sim/radar_sim.cpp` | `recent_[256]` 仅用 `seq` 索引去重，未校验 `msg_id` 和 `device_id`，违背"同一 `(device_id, msg_id, seq)` 3 秒内去重"口径；3 秒内同 `seq` 发不同命令（如连续跑 `probe.py` 默认 `seq=1`）会被误判重复 | 在 `CmdRecord` 中增存 `msg_id`（及 `device_id`），仅三元组一致且在时间窗内才判重复 | ⏸ 待 B 修复 |
+| DEF-002 | B | `sim/radar_sim.h`、`sim/radar_sim.cpp` | `recent_[256]` 仅用 `seq` 索引去重，未校验 `msg_id` 和 `device_id`，违背"同一 `(device_id, msg_id, seq)` 3 秒内去重"口径；2026-12-23 `TC-E2E-006` 已实测复现：`0x1004 seq=31` 后立即发 `0x1005 seq=31` 被误判重复且状态停在搜索 | 在 `CmdRecord` 中增存 `msg_id`（及 `device_id`），仅三元组一致且在时间窗内才判重复 | ❌ 已实测复现，待 B 修复 |
 | DEF-003 | B | `sim/radar_sim.cpp`、`sim/main.cpp` | 1) `onMessage` 仅判 `payloadLen < 1` 并直接读 `payload[0]`，未用 `asPayload<CommandPayload>` 校验 17 B；2) `sim/main.cpp` 顶部注释仍写"第 1 步不回应命令"；3) 退出前未显式调用 `radar::log::shutdown()` | 补 `CommandPayload` 长度/结构体校验，更新文件头注释，并在退出路径调用 `shutdown()` | ⏸ 待 B 修复 |
 | DEF-004 | A / E | `docs/step-by-step.md` vs `CMakeLists.txt` | 仓库已采用 `sim/`（及预留 `console/`、`display/`），与 `docs/step-by-step.md` 中旧目录名 `apps/radar_*` 不一致 | 确认最终目录命名后同步更新教程文档 | ⏸ 待对齐 |
