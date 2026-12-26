@@ -1,26 +1,29 @@
-cmake_minimum_required(VERSION 3.20)
-project(radar_system LANGUAGES CXX)
+cmake_minimum_required(VERSION 3.16)
+project(iEyeRadar LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
+add_compile_options(-Wall -Wextra -Wpedantic)
 
-# 源码里有中文注释，MSVC 必须显式指定 UTF-8，否则会报 C4819
-if (MSVC)
-    add_compile_options(/utf-8 /W4)
-endif()
+# ---- 协议库：纯 C++17，刻意不依赖 Qt，任何人/任何单测都能链接 ----
+add_library(ieye_protocol STATIC
+    common/src/packet_codec.cpp
+    common/src/retry_channel.cpp
+)
+target_include_directories(ieye_protocol PUBLIC common/include)
+
+# ---- 编解码单测 ----
+add_executable(test_protocol tests/test_protocol.cpp)
+target_link_libraries(test_protocol PRIVATE ieye_protocol)
 
 enable_testing()
+add_test(NAME protocol_unit COMMAND test_protocol)
 
-add_subdirectory(libs/protocol)
+# ---- 协议时序单测：ACK seq 回填 + 超时重发 ----
+add_executable(test_retry tests/test_retry.cpp)
+target_link_libraries(test_retry PRIVATE ieye_protocol)
+add_test(NAME retry_unit COMMAND test_retry)
 
-# Qt 应用。只用 Core + Network 的（仿真器/配置端）不依赖 Widgets，
-# 依赖 Widgets 的（显示端）到那一步再单独加组件。
-option(RADAR_WITH_APPS "构建 Qt 应用（需要 Qt5）" ON)
-
-if (RADAR_WITH_APPS)
-    find_package(Qt5 5.15 REQUIRED COMPONENTS Core Network)
-    add_subdirectory(sim)
-    # add_subdirectory(console)
-    # add_subdirectory(display)
-endif()
+# ---- 演示程序：手动填一条 0x3001，打印十六进制 ----
+add_executable(pack_demo tools/pack_demo.cpp)
+target_link_libraries(pack_demo PRIVATE ieye_protocol)
