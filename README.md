@@ -78,6 +78,8 @@ sim/                雷达仿真器（B 负责）
   log.h             stderr + 文件双写日志，逐行 flush
 tools/
   probe.py          Python 独立协议探针（与 C++ 交叉验证）
+ui/
+  strike/           任务 7 目标打击界面（Qt5，E 负责，含独立演示用模拟桩与逻辑自测）
 docs/
   step-by-step.md   从零实现的分步教程
   user-manual.md    用户使用与部署手册
