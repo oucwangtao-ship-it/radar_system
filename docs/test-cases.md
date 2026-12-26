@@ -1,6 +1,6 @@
 # 测试用例与执行记录
 
-> 版本：v0.3（2026-12-23） 负责人：E
+> 版本：v0.4（2026-12-26） 负责人：E
 > 协议版本：iEye 系列雷达与指挥中心通信协议 V1.00.07（冻结契约）
 > 状态标记：✅ 通过 / ❌ 失败 / ⏸ 阻塞或待测。
 > 历史记录只追加不覆盖；失败/阻塞用例保留，修复后追加复测行。
@@ -14,7 +14,7 @@
 | 协议自测判定 | 退出码 0；输出末尾 `通过 43 项，失败 0 项`、`协议内核自测：全部通过`；`ctest` `1/1 Passed` |
 | 仿真器探针命令 | 启动 `radar_sim.exe` 后，另开终端运行 `python tools\probe.py cmd <msg_id> [-t <task>] [-s <seq>]` |
 | 证据规范 | 输出原文与日志/截图留存个人证据区（不提交仓库），报告引用时贴原文末尾 |
-| 当前核对版本 | `98c7b62`（合并 `origin/main` `8c18473` 后，已全量编译 `protocol` + `radar_sim`） |
+| 当前核对版本 | `591f17a`（含 PR #4 `74e9e25` 新增 `ieye_a/`；已实测 `libs/protocol` + `radar_sim` + `ieye_a` 单测） |
 
 ## 2. 用例总览
 
@@ -191,6 +191,7 @@
 | 2026-12-03 | `9d53d24` | `TC-PROTO-*` 全部 43 项 | `.\build\libs\protocol\Debug\test_protocol.exe` | 通过 43 项，失败 0 项，退出码 0 | `selftest.log`（个人证据区留存） |
 | 2026-12-23 | `39bc03d`（合并 `origin/main` `8c18473` 后复测） | `TC-PROTO-*` 全部 43 项 + `ctest` | `cmake -S . -B build -A x64 -DRADAR_WITH_APPS=OFF` → `cmake --build build --config Debug` → `.\build\libs\protocol\Debug\test_protocol.exe` → `ctest --test-dir build -C Debug --output-on-failure` | `通过 43 项，失败 0 项`、`协议内核自测：全部通过`；`100% tests passed, 0 tests failed out of 1` | 终端实测原文（见进度记录） |
 | 2026-12-23 | `98c7b62`（全量构建 `RADAR_WITH_APPS=ON`） | `TC-PROTO-*`（43 项）+ `TC-E2E-002`–`007`、`014`（7 项） | `cmake -S . -B build -A x64 -DRADAR_WITH_APPS=ON -DCMAKE_PREFIX_PATH="<Qt5.15路径>"` → Debug 构建 → `test_protocol.exe` + `ctest` + 自动化 E2E 探针脚本 | 协议自测 `通过 43 项，失败 0 项`、`ctest` 1/1 Passed；`radar_sim` E2E：**6 通过 / 1 失败**（`TC-E2E-006` 实测复现 `DEF-002`） | `e2e_summary.log`、`radar_sim.log`（个人证据区留存） |
+| 2026-12-26 | `591f17a`（PR #4 合入 `ieye_a/` 后独立构建验证） | `ieye_a` 编解码（307 断言）+ 重发时序（29 断言） | `cmake -S ieye_a -B <构建目录> -A x64` → Debug 构建 → `ctest --test-dir <构建目录> -C Debug --output-on-failure -V` | MSVC 零告警编译通过；`ieyea_protocol_unit`：`307 passed, 0 failed`；`ieyea_retry_unit`：`29 passed, 0 failed`；`ctest` `100% tests passed, 0 tests failed out of 2`（注：尚未接入根 CMake/CI，且与 `libs/protocol` 存在字节契约分叉，见 `DEF-005`/`DEF-006`） | `ctest_verbose.log`（个人证据区留存） |
 
 环境：按 `README.md` 要求（Windows / MSVC 2019 或 2022 / CMake ≥ 3.20）。
 
@@ -204,3 +205,5 @@
 | DEF-002 | B | `sim/radar_sim.h`、`sim/radar_sim.cpp` | `recent_[256]` 仅用 `seq` 索引去重，未校验 `msg_id` 和 `device_id`，违背"同一 `(device_id, msg_id, seq)` 3 秒内去重"口径；2026-12-23 `TC-E2E-006` 已实测复现：`0x1004 seq=31` 后立即发 `0x1005 seq=31` 被误判重复且状态停在搜索 | 在 `CmdRecord` 中增存 `msg_id`（及 `device_id`），仅三元组一致且在时间窗内才判重复 | ❌ 已实测复现，待 B 修复 |
 | DEF-003 | B | `sim/radar_sim.cpp`、`sim/main.cpp` | 1) `onMessage` 仅判 `payloadLen < 1` 并直接读 `payload[0]`，未用 `asPayload<CommandPayload>` 校验 17 B；2) `sim/main.cpp` 顶部注释仍写"第 1 步不回应命令"；3) 退出前未显式调用 `radar::log::shutdown()` | 补 `CommandPayload` 长度/结构体校验，更新文件头注释，并在退出路径调用 `shutdown()` | ⏸ 待 B 修复 |
 | DEF-004 | A / E | `docs/step-by-step.md` vs `CMakeLists.txt` | 仓库已采用 `sim/`（及预留 `console/`、`display/`），与 `docs/step-by-step.md` 中旧目录名 `apps/radar_*` 不一致 | 确认最终目录命名后同步更新教程文档 | ⏸ 待对齐 |
+| DEF-005 | A / B | `libs/protocol/include/protocol/messages.h` vs `ieye_a/protocol.h` | PR #4 合入独立协议库 `ieye_a/` 后，仓库并存两套二进制不兼容的协议实现：1) `0x1005` 跟踪命令整包 51 B（`libs/protocol`）vs 75 B（`ieye_a`）；2) `0x3001` 航迹报文整包 121 B vs 142 B（`TrackPoint` 差 21 B）；3) `0x3002` 默认周期 50 Hz vs 10 Hz；4) 默认校验模式 `CHECK_SUM`(1) vs `kChecksumCrc16`(2)。若不统一，三端联调必解包失败 | A 与 B/C/D 立即拍板唯一协议库基线（推荐以完整度更高的结构统一合并，并同步更新 `sim/`、`tools/probe.py` 与用例期望值） | 🔴 高优阻塞，待 A/B 裁决 |
+| DEF-006 | A | `ieye_a/CMakeLists.txt`、`ieye_a/packet_codec.h`、`.github/workflows/ci.yml` | 1) `ieye_a/` 未接入根 `CMakeLists.txt` 与 CI，CI 实际未覆盖其 336 条断言；2) `ieye_a/CMakeLists.txt` 注释写 `add_subdirectory(libs/ieye_a)` 与实际顶层目录 `ieye_a/` 不一致；3) `ieye_a/packet_codec.h:134` 的 `peekMsgId()` 仅校 `magic[0]` 和 `magic[3]`，漏校 `magic[1..2]` | 协议统一后将唯一协议库接入根 CMake 与 CI，并补齐 `peekMsgId()` 全 4 字节魔数校验 | ⏸ 待 A 处理 |

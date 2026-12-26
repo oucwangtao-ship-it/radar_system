@@ -71,6 +71,7 @@ libs/protocol/      三端共用的协议库（帧头 / 校验 / 编解码 / 载
   include/protocol/
   src/
   tests/            黄金报文与往返测试
+ieye_a/             成员 A 提交的独立协议库与重发通道（待与 libs/protocol 统一接入构建）
 sim/                雷达仿真器（B 负责）
   main.cpp          UDP 收包 + 解码 + 应答 + 日志
   radar_sim.h/.cpp  雷达状态机与 3 秒 seq 去重
@@ -79,6 +80,7 @@ tools/
   probe.py          Python 独立协议探针（与 C++ 交叉验证）
 docs/
   step-by-step.md   从零实现的分步教程
+  user-manual.md    用户使用与部署手册
   test-cases.md     测试用例与执行记录（69 条）
   demo-script.md    演示脚本
   report.md         项目报告
