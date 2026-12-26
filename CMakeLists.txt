@@ -33,5 +33,6 @@ if (RADAR_WITH_APPS)
     add_subdirectory(sim)
     # C 的显示端：独立进程 radar_display，收 0x3001/0x3002 画 PPI
     add_subdirectory(display)
-    # add_subdirectory(console)
+    # D 的配置端：radar_cfg，本地参数校验、虚拟会话与日志查询
+    add_subdirectory(console)
 endif()
