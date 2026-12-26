@@ -1,112 +1,115 @@
-# radar_system
+# iEye 协议库（成员 A）
 
-软件工程课程实践项目 3：反无人机软件系统原型（Qt + C++17）。
+依据《iEye 系列雷达与指挥中心通信协议 V1.00.07》实现，
+任何模块都可以直接链接。目录自包含，可整体拷走。
 
-当前进度：
+## 构建与自测
 
-- **协议内核**：已完成，43 项自测通过
-- **仿真器 `sim/`**：第 2 步完成——UDP 收包解码、非法包拦截计数、状态机（待机/搜索/跟踪 + 展开撤收）、`0xF000` 应答与超时重发去重
+```bash
+cmake -S . -B build
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
 
-## 环境要求
+预期输出：`100% tests passed, 0 tests failed out of 2`。
+两个用例分别是编解码 307 条断言、时序 29 条断言，失败时打印具体断言与行号。
 
-| 组件 | 要求 |
+## 文件
+
+| 文件 | 内容 |
 |---|---|
-| CMake | ≥ 3.20 |
-| Qt | Qt 5（当前 `CMakeLists.txt` 要求 `Qt5 5.15+`；仅跑协议内核测试时可设 `-DRADAR_WITH_APPS=OFF`，不依赖 Qt） |
-| 编译器 | MSVC 2019 或 2022，装"使用 C++ 的桌面开发" |
-| 生成器 | VS 生成器（`-A x64`）或 Ninja，任选 |
+| `protocol.h` | 32 B 帧头 + 全部报文体结构体；`static_assert` 锁定每个字段偏移与整体尺寸 |
+| `packet_codec.h` / `.cpp` | 和校验、CRC-16/MODBUS、打包、解包、篡改检测、十六进制打印 |
+| `retry_channel.h` / `.cpp` | 命令通道：超时重发、ACK 按 seq 配对、RTT 统计 |
+| `test_protocol.cpp` | 尺寸、偏移、往返编解码、校验、篡改、各报文整包长度 |
+| `test_retry.cpp` | ACK seq 回填、超时判定、重发次数、迟到应答丢弃 |
 
-> 各人 Qt 安装路径不同，文档不写死路径；CMake 能找到即可。
-> 生成器二选一：装了 Ninja 可加 `-G Ninja -DCMAKE_BUILD_TYPE=Debug`；没装就用下面的 VS 生成器命令。
+## 报文长度对账
 
-## 快速开始
+帧头 32 B + 报文体 + 校验 2 B。下表已写成编译期断言，改坏尺寸直接编译失败。
 
-### 只跑协议库测试（不需要 Qt）
+| 报文 | ID | 整包长度 | 状态 |
+|---|---|---|---|
+| 命令应答 | 0xF000 | 53 | ✅ |
+| 查询雷达状态 | 0xF001 | 52 | ✅ |
+| 通用命令（初始化/自校准/待机/搜索/模拟/上下电/展开撤收/伺服转停） | 0x1001~0x1009 | 51 | ✅ |
+| 跟踪任务（独立字段表，比通用命令多 24 B） | 0x1005 | 75 | ✅ |
+| IP 配置 / 反馈 | 0x2081 / 0x2082 | 164 | ✅ |
+| 静默区配置 / 反馈 | 0x2091 / 0x2092 | 54 | ✅ |
+| 航迹报文 | 0x3001 | 142 | ✅ |
+| 状态报文 | 0x3002 | 200 | ✅ |
 
-```powershell
-# 在仓库根 Project\ 下执行；VS 多配置生成器，普通 PowerShell 即可
-cmake -S . -B build -A x64 -DRADAR_WITH_APPS=OFF
-cmake --build build --config Debug
-.\build\libs\protocol\Debug\test_protocol.exe
+## 接口速查
+
+```cpp
+#include "packet_codec.h"
+#include "retry_channel.h"
+using namespace ieye;
+
+TxContext tx;
+tx.dev_id = kRadarDevId16;        // 0x3881，见下节「设备 ID」
+
+// 1) 组一帧 0x3002 状态报文（seq / msg_count 由 ctx 自增）
+StatusReportBody st{};
+st.detect_range = 3000;
+std::vector<uint8_t> pkt = encodePacket(tx, kMsgStatus, st);   // pkt.size() == 200
+
+// 2) 解包：先验帧头与校验，再按类型拷贝报文体
+FrameHead head;
+StatusReportBody body;
+DecodeError err;
+if (!decodePacket(pkt.data(), pkt.size(), head, body, err)) {
+    std::printf("坏包：%s\n", err.what.c_str());
+}
+
+// 3) 收到命令后组应答：seq 自动回填请求的 seq，业务代码没有机会写错
+std::vector<uint8_t> ack = encodeAckFor(head, /*result=*/1, tx);
+
+// 4) 指挥中心侧：下发命令 + 超时重发
+CommandChannel ch;                          // 默认 1000 ms × 3 次
+std::vector<uint8_t> cmd = encodePacket(tx, kMsgCmdSearch, TaskBody{});
+FrameHead cmdHead;
+std::memcpy(&cmdHead, cmd.data(), sizeof(cmdHead));
+ch.send(cmd, cmdHead.seq, /*now_ms=*/0);
+
+CommandChannel::Step s = ch.tick(1000);     // 上层的 10~20 ms 定时器里调用
+if (s.should_send) { /* 把 ch.lastPacket() 重发出去 */ }
+
+CommandChannel::AckResult r = ch.onAck(seq, result, now_ms);
+// NoMatch   seq 对不上，丢弃（多为上一条命令的迟到应答）
+// Ok        result >= 0，命令执行成功
+// Rejected  result <  0，雷达执行失败
 ```
 
-期望输出结尾：
+## 协议缺陷与当前裁决
+
+协议原文有若干处自相矛盾或缺失，以下为当前实现的取舍，需在站会确认后写入数据字典：
+
+| # | 问题 | 当前裁决 |
+|---|---|---|
+| 1 | 校验范围未定义 | 整包去掉末尾 2 字节；和校验取低 16 位；CRC-16/MODBUS（0xA001 反射、初值 0xFFFF、无最终异或）；小端存放 |
+| 2 | 状态报文周期一处 50 Hz、一处 10 Hz | 做成配置项，默认 10 Hz（带宽按 200 B × 10 Hz 估算） |
+| 3 | 设备 ID 80001 装不进 `uint16` | 取低 16 位 `0x3881`；若改用 `uint32` 需升协议版本 |
+| 4 | 命令应答的 `seq` 未说明 | 必须复制请求的 `seq`，否则请求方无法配对；`encodeAckFor` 强制此规则 |
+| 5 | `msg_count` 是否两端共用 | 各角色独立计数，互不干扰 |
+| 6 | 0x2011 / 0x2012 位置配置与反馈：总述表有 ID，正文无字段表 | 按「经度 double + 纬度 double + 海拔 float + 预留 16」推定，待与指挥中心方确认 |
+| 7 | 0xF002 健康监测：总述表有 ID，正文无字段表 | 暂不实现 |
+| 8 | 0x1001 / 0x1002 / 0x1007 / 0x1009：只有任务名，无载荷表 | 复用 17 B 通用命令载荷 |
+| 9 | 频点配置、杂波抑制配置：有字段表但未标报文 ID | 载荷已定义（16 B / 15 B），ID 待分配 |
+| 10 | 查询协议表把 0x2072 写作「雷达IP反馈」，与 0x2081/0x2082 冲突 | 以 0x2081/0x2082 为准 |
+
+## 时序规则
+
+`ACK_TIME_OUT` 默认 1 s、`RESEND_NUM` 默认 3 次。时间轴：
 
 ```
-通过 43 项，失败 0 项
-协议内核自测：全部通过
+t=0     首发
+t=1000  重发 #1
+t=2000  重发 #2
+t=3000  重发 #3
+t=4000  判定通信错误（共发送 4 次）
 ```
 
-> 注意 `Debug\` 这一层：VS 多配置生成器的产物在 `build\libs\protocol\Debug\` 下；
-> 用 Ninja 这类单配置生成器则在 `build\libs\protocol\` 下。
+RTT 从**首发**时刻计算，不从最近一次重发算，否则重发会把 RTT 算短。
 
-### 连仿真器一起构建（需要 Qt5）
-
-```powershell
-cmake -S . -B build -A x64 -DCMAKE_PREFIX_PATH="<你的 Qt 安装路径>"
-cmake --build build --config Debug
-```
-
-`CMAKE_PREFIX_PATH` 指向 Qt 套件根目录（即 `qmake -query QT_INSTALL_PREFIX` 的输出）。
-
-运行时需要 Qt 的 `bin` 目录在 `PATH` 里，否则报找不到 `Qt5Core*.dll`：
-
-```powershell
-$env:PATH = "<你的 Qt 安装路径>\bin;" + $env:PATH
-.\build\sim\Debug\radar_sim.exe
-```
-
-（若使用 Ninja 单配置生成器，可执行文件路径为 `build\sim\radar_sim.exe`。）
-
-另开终端可用 Python 协议探针向仿真器发包验证：
-
-```powershell
-python tools\probe.py cmd 0x1004
-```
-
-## 目录
-
-```
-libs/protocol/      三端共用的协议库（帧头 / 校验 / 编解码 / 载荷结构）
-  include/protocol/
-  src/
-  tests/            黄金报文与往返测试
-sim/                雷达仿真器（B 负责）
-  main.cpp          UDP 收包 + 解码 + 应答 + 日志
-  radar_sim.h/.cpp  雷达状态机与 3 秒 seq 去重
-  log.h             stderr + 文件双写日志，逐行 flush
-tools/
-  probe.py          Python 独立协议探针（与 C++ 交叉验证）
-docs/
-  step-by-step.md   从零实现的分步教程
-  test-cases.md     测试用例与执行记录（69 条）
-  demo-script.md    演示脚本
-  report.md         项目报告
-  acceptance.md     验收记录
-  strike-ui-spec.md 目标打击界面与交互规范
-  change-log.md     需求与协议变更记录
-```
-
-## 仿真器当前能力
-
-| 能力 | 状态 |
-|---|---|
-| 绑定 UDP 端口（默认 127.0.0.1:0x1888） | ✅ |
-| 收包并解码，打印报文名 / 序号 / 载荷长度 | ✅ |
-| 非法包拦截并计数 | ✅ |
-| 日志双写（stderr + `radar_sim.log`） | ✅ |
-| 状态机：待机 / 搜索 / 跟踪 + 展开撤收 | ✅ 第 2 步 |
-| 命令应答 `0xF000`（成功 / 失败 / 非法迁移） | ✅ 第 2 步 |
-| 超时重发去重（同 seq 3 秒内不重复执行） | ✅ 第 2 步 |
-| 状态报文 `0x3002` 50Hz | ⬜ 第 3 步 |
-| 航迹报文 `0x3001` | ⬜ 第 4 步 |
-
-## 三条硬规矩
-
-1. 只有 `libs/protocol` 能碰字节，app 里不许出现报文级 `memcpy`。
-2. 协议改动先改测试，再改实现，最后才通知其他人。
-3. 端口和 IP 一律从配置读，默认 `127.0.0.1`，不许写死真实设备地址。
-
-## 致谢 / 依据
-
-协议依据：`iEye系列雷达与指挥中心的通信协议 V1.00.07`。
+> （注：部分内容由豆包 AI 生成）
