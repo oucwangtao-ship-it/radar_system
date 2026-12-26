@@ -1,6 +1,6 @@
 # 测试用例与执行记录
 
-> 版本：v0.4（2026-12-26） 负责人：E
+> 版本：v0.5（2026-12-27） 负责人：E
 > 协议版本：iEye 系列雷达与指挥中心通信协议 V1.00.07（冻结契约）
 > 状态标记：✅ 通过 / ❌ 失败 / ⏸ 阻塞或待测。
 > 历史记录只追加不覆盖；失败/阻塞用例保留，修复后追加复测行。
@@ -14,7 +14,7 @@
 | 协议自测判定 | 退出码 0；输出末尾 `通过 43 项，失败 0 项`、`协议内核自测：全部通过`；`ctest` `1/1 Passed` |
 | 仿真器探针命令 | 启动 `radar_sim.exe` 后，另开终端运行 `python tools\probe.py cmd <msg_id> [-t <task>] [-s <seq>]` |
 | 证据规范 | 输出原文与日志/截图留存个人证据区（不提交仓库），报告引用时贴原文末尾 |
-| 当前核对版本 | `591f17a`（含 PR #4 `74e9e25` 新增 `ieye_a/`；已实测 `libs/protocol` + `radar_sim` + `ieye_a` 单测） |
+| 当前核对版本 | `e13f6bc`（含 `origin/main` `cc52001` 与任务 7 `ui/strike/`；已实测 `libs/protocol` + `radar_sim` + `ieye_a` + `ui/strike` 逻辑单测） |
 
 ## 2. 用例总览
 
@@ -22,7 +22,7 @@
 |---|---|---|---|---|
 | 协议内核（9 分组） | `TC-PROTO-*` | 43 | ✅ 43/43 通过 | AC-01 |
 | 端到端与仿真闭环 | `TC-E2E-*` | 14 | 🟡 6 通过 / 1 失败 / 7 待测 | AC-02 / AC-03 / AC-06 |
-| 显示/配置/打击界面 | `TC-UI-*` | 7 | ⏸ 待 `console/`、`display/` 落地 | AC-07 |
+| 显示/配置/打击界面 | `TC-UI-*` | 7 | 🟡 1 项 Mock 阶段已验 / 6 项待 `console/`、`display/` 落地 | AC-07 |
 | 性能、稳定性与日志 | `TC-NFR-*` | 5 | ⏸ 待联调闭环 | AC-02 / AC-04 / AC-05 / AC-06 |
 | **合计** | | **69**（含集成/系统 26 条） | **49 通过 / 1 失败 / 19 待测** | |
 
@@ -170,7 +170,7 @@
 | TC-UI-004 | 配置端四区联动（连接/任务/参数/状态） | `console` 与 `radar_sim` 联调 | 在配置端点击"搜索"→"待机"，并打开频点配置项查看 | 状态区同步显示"搜索"/"待机"无需人工查日志；频点页标注"该版本协议未定义频点参数"且仅应答 | 待测 | ⏸ 待 `console/` | E / — |
 | TC-UI-005 | 目标威胁排序可解释性（任务 5） | 存在 ≥5 个不同距离/速度/航向目标 | 在显示端查看威胁排序列表，选中排名第 1 的目标展开得分明细 | 列表按威胁分降序排列且高威胁高亮；可查看距离/速度/航向/高度各分项得分并能解释排序依据 | 待测 | ⏸ 待 B/C 联调 | E / — |
 | TC-UI-006 | 目标打击分组与容量约束（任务 6） | 存在 ≥6 个已排序目标，设置单组容量上限 | 触发"自动分组" → 手动将一个目标拖拽/切换至另一组 | 自动分组按威胁度降序均衡分配且不超单组容量；手动调整后各组目标数与负载即时刷新 | 待测 | ⏸ 待 D/E 联调 | E / — |
-| TC-UI-007 | 打击界面完整闭环与防误操作（任务 7） | 已完成目标排序与分组（见 `docs/strike-ui-spec.md`） | 1) 未选目标点"下发打击"；2) 选目标→编组→选打击单元→点"下发"→在二次确认弹窗点"取消"；3) 再次点"下发"并在弹窗点"确认" | 步骤 1 按钮禁用或提示拦截；步骤 2 取消后不下发且记录"取消"或无指令发出；步骤 3 下发模拟指令、界面显示回执、审计操作日志追加含时间戳/目标批号/单元/结果的记录 | 待测 | ⏸ 待打击界面联调 | E / — |
+| TC-UI-007 | 打击界面完整闭环与防误操作（任务 7） | 已完成目标排序与分组（见 `docs/strike-ui-spec.md`） | 1) 未选目标点"下发打击"；2) 选目标→编组→选打击单元→点"下发"→在二次确认弹窗点"取消"；3) 再次点"下发"并在弹窗点"确认" | 步骤 1 按钮禁用或提示拦截；步骤 2 取消后不下发且记录"取消"或无指令发出；步骤 3 下发模拟指令、界面显示回执、审计操作日志追加含时间戳/目标批号/单元/结果的记录 | `ui/strike/` 独立 Mock 模式下已通过 23 项逻辑单测（`test_strike_logic.exe`）与实机交互验证（禁用态/默认取消焦点/确认回执/`strike_audit.log` 落盘/断链与丢目标拦截）；待 C/D 真链路联调终验 | 🟡 Mock 已验，待联调 | E / 2026-12-27 |
 
 ### 5.3 性能、稳定性与日志用例（`TC-NFR-*`，5 条）
 
@@ -192,6 +192,7 @@
 | 2026-12-23 | `39bc03d`（合并 `origin/main` `8c18473` 后复测） | `TC-PROTO-*` 全部 43 项 + `ctest` | `cmake -S . -B build -A x64 -DRADAR_WITH_APPS=OFF` → `cmake --build build --config Debug` → `.\build\libs\protocol\Debug\test_protocol.exe` → `ctest --test-dir build -C Debug --output-on-failure` | `通过 43 项，失败 0 项`、`协议内核自测：全部通过`；`100% tests passed, 0 tests failed out of 1` | 终端实测原文（见进度记录） |
 | 2026-12-23 | `98c7b62`（全量构建 `RADAR_WITH_APPS=ON`） | `TC-PROTO-*`（43 项）+ `TC-E2E-002`–`007`、`014`（7 项） | `cmake -S . -B build -A x64 -DRADAR_WITH_APPS=ON -DCMAKE_PREFIX_PATH="<Qt5.15路径>"` → Debug 构建 → `test_protocol.exe` + `ctest` + 自动化 E2E 探针脚本 | 协议自测 `通过 43 项，失败 0 项`、`ctest` 1/1 Passed；`radar_sim` E2E：**6 通过 / 1 失败**（`TC-E2E-006` 实测复现 `DEF-002`） | `e2e_summary.log`、`radar_sim.log`（个人证据区留存） |
 | 2026-12-26 | `591f17a`（PR #4 合入 `ieye_a/` 后独立构建验证） | `ieye_a` 编解码（307 断言）+ 重发时序（29 断言） | `cmake -S ieye_a -B <构建目录> -A x64` → Debug 构建 → `ctest --test-dir <构建目录> -C Debug --output-on-failure -V` | MSVC 零告警编译通过；`ieyea_protocol_unit`：`307 passed, 0 failed`；`ieyea_retry_unit`：`29 passed, 0 failed`；`ctest` `100% tests passed, 0 tests failed out of 2`（注：尚未接入根 CMake/CI，且与 `libs/protocol` 存在字节契约分叉，见 `DEF-005`/`DEF-006`） | `ctest_verbose.log`（个人证据区留存） |
+| 2026-12-27 | `e13f6bc`（新增任务 7 打击控制台 `ui/strike/`） | `ui/strike` 逻辑单测（23 断言）+ `TC-UI-007` Mock 实机走查 | `cmake -S ui/strike -B build/strike -A x64 -DCMAKE_PREFIX_PATH="<Qt5路径>"` → Debug 构建 → `ctest --test-dir build/strike -C Debug --output-on-failure -V` + 运行 `radar_strike_ui.exe` | MSVC `/W4` 零告警编译通过；`strike_logic_unit` 输出 `通过 23 项，失败 0 项` / `打击界面逻辑自测：全部通过`，`ctest` `100% tests passed, 0 tests failed out of 1`；实机验证确认弹窗默认焦点在“取消”、超容/断链/丢目标拦截及 `strike_audit.log` 落盘 | `test_strike_logic.log`（个人证据区留存） |
 
 环境：按 `README.md` 要求（Windows / MSVC 2019 或 2022 / CMake ≥ 3.20）。
 
