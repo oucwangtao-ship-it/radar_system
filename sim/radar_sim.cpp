@@ -2,6 +2,10 @@
 
 #include <QDateTime>
 
+#include <algorithm>
+#include <cmath>
+
+#include "protocol/codec.h"
 #include "protocol/messages.h"
 
 namespace radar::sim {
@@ -10,14 +14,50 @@ using proto::MSG_CMD_DEPLOY;
 using proto::MSG_CMD_SEARCH;
 using proto::MSG_CMD_STANDBY;
 using proto::MSG_CMD_TRACK;
+using proto::MSG_POS_CFG;
+using proto::MSG_POS_FB;
+using proto::MSG_QUERY_STATUS;
+using proto::MSG_SILENCE_CFG;
+using proto::MSG_SILENCE_FB;
+using proto::MSG_STATUS;
+using proto::MSG_TRACK;
 
 namespace {
 
 qint64 nowMs() { return QDateTime::currentMSecsSinceEpoch(); }
+constexpr double kPi = 3.14159265358979323846;
+constexpr double kMetersPerDegLat = 111320.0;
+constexpr float  kDetectRangeM    = 15000.0f;
+constexpr float  kMinRangeM       = 500.0f;
+
+float wrapDeg(float v) {
+    v = std::fmod(v, 360.0f);
+    return (v < 0.0f) ? (v + 360.0f) : v;
+}
 
 }  // namespace
 
-RadarSim::RadarSim(qint64 dedupWindowMs) : dedupWindowMs_(dedupWindowMs) {}
+RadarSim::RadarSim(qint64 dedupWindowMs, int targetCount)
+    : dedupWindowMs_(dedupWindowMs) {
+    // 确定性目标想定（固定初值、无随机数），便于 3-run 复现与 5 分钟连续统计。
+    // 初距 [1500, 13500] m，初方位覆盖 0~360 且含穿过 30°–60° 静默区的目标。
+    const int n = std::clamp(targetCount, 1, 64);
+    targets_.reserve(static_cast<std::size_t>(n));
+    for (int i = 0; i < n; ++i) {
+        Target t{};
+        t.id            = static_cast<uint16_t>(1001 + i);
+        t.range         = 1500.0f + static_cast<float>((i * 1200) % 12000);
+        t.azimuth       = wrapDeg(15.0f + static_cast<float>(i) * 29.0f);
+        t.elevation     = 2.0f + static_cast<float>(i % 7) * 1.5f;
+        t.radialSpeed   = 8.0f + static_cast<float>(i % 5) * 3.0f;
+        t.angularSpeed  = 0.5f + static_cast<float>(i % 4) * 0.3f;
+        t.alt           = 80.0f + static_cast<float>(i) * 25.0f;
+        t.intensity     = -10.0f - static_cast<float>(i) * 0.5f;
+        t.targetType    = static_cast<uint8_t>(i % 6);
+        t.targetSize    = static_cast<uint8_t>(i % 4);
+        targets_.push_back(t);
+    }
+}
 
 const char* RadarSim::stateName() const {
     switch (state_) {
@@ -34,12 +74,15 @@ CommandOutcome RadarSim::onMessage(uint16_t device_id, uint8_t seq, uint16_t msg
                                    const uint8_t* payload, std::size_t payloadLen) {
     CommandOutcome out;
 
-    // 只认 0x1001-0x1008 这几条指挥中心命令；其余交给后续步骤处理
+    // 只认本仿真器实现的命令与查询；其余报文不产生应答
     switch (msg_id) {
         case MSG_CMD_STANDBY:  // 0x1003
         case MSG_CMD_SEARCH:   // 0x1004
         case MSG_CMD_TRACK:    // 0x1005
         case MSG_CMD_DEPLOY:   // 0x1008
+        case MSG_QUERY_STATUS: // 0xF001
+        case MSG_POS_CFG:      // 0x2011
+        case MSG_SILENCE_CFG:  // 0x2091
             break;
         default:
             out.isCommand = false;
@@ -47,10 +90,16 @@ CommandOutcome RadarSim::onMessage(uint16_t device_id, uint8_t seq, uint16_t msg
     }
     out.isCommand = true;
 
-    // DEF-003：按 CommandPayload 完整长度校验（协议内核是当前唯一真源）。
-    // 等 A 完成 ieye_a 与 libs/protocol 统一后，0x1005 将变为 41 B 载荷（整包 75 B），
-    // 届时改按 msg_id 分支取期望长度即可，这里先守住 17 B 不越界读。
-    if (payload == nullptr || payloadLen != sizeof(proto::CommandPayload)) {
+    // DEF-003 / DEF-005：按 msg_id 取期望载荷长度，与 ieye_a 结构体逐字节一致
+    std::size_t expectLen = sizeof(proto::CommandPayload);
+    switch (msg_id) {
+        case MSG_CMD_TRACK:    expectLen = sizeof(proto::TrackCmdPayload);    break;
+        case MSG_QUERY_STATUS: expectLen = sizeof(proto::QueryPayload);       break;
+        case MSG_POS_CFG:      expectLen = sizeof(proto::PositionPayload);    break;
+        case MSG_SILENCE_CFG:  expectLen = sizeof(proto::SilenceZonePayload); break;
+        default:               break;
+    }
+    if (payload == nullptr || payloadLen != expectLen) {
         out.result = -1;
         out.note   = "载荷长度不符";
         return out;
@@ -72,8 +121,56 @@ CommandOutcome RadarSim::onMessage(uint16_t device_id, uint8_t seq, uint16_t msg
     }
 
     const char* note = "";
-    out.result = applyCommand(msg_id, payload[0], &note);
-    out.note   = note;
+    switch (msg_id) {
+        case MSG_QUERY_STATUS: {
+            proto::QueryPayload q{};
+            if (!proto::asBytes(payload, payloadLen, q) ||
+                (q.query_msg_id != MSG_SILENCE_FB && q.query_msg_id != MSG_POS_FB)) {
+                out.result = -1;
+                note       = "不支持的查询项";
+            } else {
+                out.result        = 1;
+                out.feedbackMsgId = q.query_msg_id;
+                note              = "查询回读";
+            }
+            break;
+        }
+        case MSG_SILENCE_CFG: {
+            proto::SilenceZonePayload z{};
+            if (!proto::asBytes(payload, payloadLen, z) ||
+                z.start_001deg > 36000 || z.end_001deg > 36000) {
+                out.result = -1;
+                note       = "静默区角度越界";
+            } else {
+                silenceStart_     = z.start_001deg;
+                silenceEnd_       = z.end_001deg;
+                out.result        = 1;
+                out.feedbackMsgId = MSG_SILENCE_FB;
+                note              = "静默区已更新";
+            }
+            break;
+        }
+        case MSG_POS_CFG: {
+            proto::PositionPayload p{};
+            if (!proto::asBytes(payload, payloadLen, p) ||
+                p.lon < -180.0 || p.lon > 180.0 || p.lat < -90.0 || p.lat > 90.0) {
+                out.result = -1;
+                note       = "雷达位置越界";
+            } else {
+                lon_              = p.lon;
+                lat_              = p.lat;
+                alt_              = p.alt;
+                out.result        = 1;
+                out.feedbackMsgId = MSG_POS_FB;
+                note              = "雷达位置已更新";
+            }
+            break;
+        }
+        default:
+            out.result = applyCommand(msg_id, payload[0], &note);
+            break;
+    }
+    out.note = note;
 
     CmdRecord& slot = recent_[nextSlot_];
     nextSlot_       = (nextSlot_ + 1) % recent_.size();
@@ -149,6 +246,106 @@ int8_t RadarSim::applyCommand(uint16_t msg_id, uint8_t taskType, const char** no
             *note = "仿真器未实现该命令";
             return -1;
     }
+}
+
+bool RadarSim::inSilenceZone(float azimuthDeg) const {
+    if (silenceStart_ == 0 && silenceEnd_ == 0) return false;
+    const int a = static_cast<int>(azimuthDeg * 100.0f + 0.5f) % 36000;
+    if (silenceStart_ <= silenceEnd_) {
+        return a >= silenceStart_ && a <= silenceEnd_;
+    }
+    // 跨 0° 的环形静默区
+    return a >= silenceStart_ || a <= silenceEnd_;
+}
+
+void RadarSim::step(qint64 dtMs) {
+    if (dtMs <= 0 || !deployed_) return;
+    elapsedMs_ += dtMs;
+    const double dt = static_cast<double>(dtMs) / 1000.0;
+    for (Target& t : targets_) {
+        t.range = t.range + static_cast<float>(t.radialSpeed * dt);
+        if (t.range > kDetectRangeM) {
+            t.range       = kDetectRangeM;
+            t.radialSpeed = -std::fabs(t.radialSpeed);
+        } else if (t.range < kMinRangeM) {
+            t.range       = kMinRangeM;
+            t.radialSpeed = std::fabs(t.radialSpeed);
+        }
+        t.azimuth = wrapDeg(t.azimuth + static_cast<float>(t.angularSpeed * dt));
+    }
+}
+
+void RadarSim::fillStatus(proto::StatusPayload& out) const {
+    out = proto::StatusPayload{};
+    out.work_state        = state_;
+    out.detect_range_m    = static_cast<uint16_t>(kDetectRangeM);
+    out.ins_valid         = 1;
+    out.sim_enabled       = 1;
+    out.retracted         = deployed_ ? 0 : 1;
+    out.driving           = 0;
+    out.radar_lon         = lon_;
+    out.radar_lat         = lat_;
+    out.radar_alt         = alt_;
+    out.yaw               = 0.0f;
+    out.pitch             = 0.0f;
+    out.roll              = 0.0f;
+    out.freq_ghz          = 15.80f;
+    out.antenna_power     = deployed_ ? 3 : 0;
+    out.silence_start_001deg = silenceStart_;
+    out.silence_end_001deg   = silenceEnd_;
+}
+
+std::vector<proto::TrackPayload> RadarSim::tracks() const {
+    std::vector<proto::TrackPayload> out;
+    if (!deployed_ || state_ == WorkState::STATE_STANDBY ||
+        state_ == WorkState::STATE_INIT || state_ == WorkState::STATE_CALIB) {
+        return out;
+    }
+    const double metersPerDegLon = kMetersPerDegLat *
+                                  std::cos(lat_ * kPi / 180.0);
+    out.reserve(targets_.size());
+    for (const Target& t : targets_) {
+        if (inSilenceZone(t.azimuth)) continue;
+
+        const double horiz = t.range * std::cos(t.elevation * static_cast<float>(kPi / 180.0));
+        const double azRad = t.azimuth * kPi / 180.0;
+        // 相对正北顺时针：北向分量 cos(az)，东向分量 sin(az)
+        const double dLat = horiz * std::cos(azRad) / kMetersPerDegLat;
+        const double dLon = (metersPerDegLon > 1.0)
+                                ? (horiz * std::sin(azRad) / metersPerDegLon)
+                                : 0.0;
+
+        proto::TrackPayload msg{};
+        msg.ins_valid   = 1;
+        msg.radar_lon   = lon_;
+        msg.radar_lat   = lat_;
+        msg.radar_alt   = alt_;
+
+        proto::TrackInfo& p     = msg.track;
+        p.track_id              = t.id;
+        p.lon                   = lon_ + dLon;
+        p.lat                   = lat_ + dLat;
+        p.alt                   = t.alt;
+        p.range                 = t.range;
+        p.azimuth               = t.azimuth;
+        p.elevation             = t.elevation;
+        const double tangential = t.range * kPi / 180.0 * t.angularSpeed;
+        p.speed                 = static_cast<float>(
+            std::hypot(static_cast<double>(t.radialSpeed), tangential));
+        p.course                = wrapDeg(t.azimuth + (t.radialSpeed >= 0.0f ? 0.0f : 180.0f));
+        p.intensity             = t.intensity;
+        p.target_type           = t.targetType;
+        p.target_size           = t.targetSize;
+        p.point_type            = 0;  // 检测点
+        p.track_type            = (state_ == WorkState::STATE_TRACK) ? 2 : 1;
+        p.lost_count            = 0;
+        p.quality               = 90;
+        p.raw_distance          = t.range;
+        p.raw_azimuth           = t.azimuth;
+        p.raw_elevation         = t.elevation;
+        out.push_back(msg);
+    }
+    return out;
 }
 
 }  // namespace radar::sim

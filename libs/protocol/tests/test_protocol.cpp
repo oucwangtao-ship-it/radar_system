@@ -11,6 +11,26 @@
 #include "protocol/codec.h"
 #include "protocol/messages.h"
 
+// 根 CMake 接入 ieye_a 后打开交叉校验：编译期锁死两套实现的尺寸与关键偏移，
+// 防止再次出现 DEF-005 / CR-009 那种字节分叉。libs/protocol 本身仍可独立构建。
+#ifdef IEYE_A_CROSS_CHECK
+#include "protocol.h"  // ieye_a/protocol.h
+static_assert(sizeof(radar::proto::FrameHead)        == sizeof(ieye::FrameHead));
+static_assert(sizeof(radar::proto::CommandPayload)   == sizeof(ieye::TaskBody));
+static_assert(sizeof(radar::proto::TrackCmdPayload)  == sizeof(ieye::TrackCmdBody));
+static_assert(sizeof(radar::proto::AckPayload)       == sizeof(ieye::AckBody));
+static_assert(sizeof(radar::proto::QueryPayload)     == sizeof(ieye::QueryBody));
+static_assert(sizeof(radar::proto::SilenceZonePayload) == sizeof(ieye::SilentZoneBody));
+static_assert(sizeof(radar::proto::PositionPayload)  == sizeof(ieye::PositionBody));
+static_assert(sizeof(radar::proto::TrackInfo)        == sizeof(ieye::TrackPoint));
+static_assert(sizeof(radar::proto::TrackPayload)     == sizeof(ieye::TrackReportBody));
+static_assert(sizeof(radar::proto::StatusPayload)    == sizeof(ieye::StatusReportBody));
+static_assert(offsetof(radar::proto::TrackCmdPayload, batch_no) == offsetof(ieye::TrackCmdBody, batch_no));
+static_assert(offsetof(radar::proto::TrackInfo, target_type)    == offsetof(ieye::TrackPoint, target_type));
+static_assert(offsetof(radar::proto::TrackInfo, raw_distance)   == offsetof(ieye::TrackPoint, raw_distance));
+static_assert(offsetof(radar::proto::TrackPayload, track)       == offsetof(ieye::TrackReportBody, track));
+#endif
+
 using namespace radar::proto;
 
 static int g_fail = 0;
@@ -51,9 +71,13 @@ int main() {
     dumpLayout();
     CHECK(sizeof(FrameHead) == 32);
     CHECK(sizeof(CommandPayload) == 17);
+    CHECK(sizeof(TrackCmdPayload) == 41);
     CHECK(sizeof(AckPayload) == 19);
-    CHECK(sizeof(TrackInfo) == 50);
-    CHECK(sizeof(TrackPayload) == 87);
+    CHECK(sizeof(QueryPayload) == 18);
+    CHECK(sizeof(SilenceZonePayload) == 20);
+    CHECK(sizeof(PositionPayload) == 36);
+    CHECK(sizeof(TrackInfo) == 71);
+    CHECK(sizeof(TrackPayload) == 108);
     CHECK(sizeof(StatusPayload) == 166);
 
     // ---- 2. 校验 ----
@@ -91,6 +115,34 @@ int main() {
     CommandPayload back{};
     CHECK(asPayload(v, back));
     CHECK(back.task_type == 0x01);
+
+    // ---- 3b. 0x1005 跟踪命令（A 在 Issue #5 裁决：41 B 载荷 / 75 B 整包） ----
+    section("3b. 跟踪命令 0x1005 往返");
+    TrackCmdPayload tcmd{};
+    tcmd.task_type = 0x01;
+    tcmd.batch_no  = 2026;
+    tcmd.distance  = 8500.0f;
+    tcmd.azimuth   = 45.5f;
+    tcmd.elevation = 12.0f;
+    tcmd.course    = 210.0f;
+    tcmd.speed     = 25.0f;
+    uint8_t tbuf[128];
+    const std::size_t tn = encodeMsg(MSG_CMD_TRACK, tcmd, 12, 104, tbuf, sizeof(tbuf),
+                                     ChecksumMode::CHECK_SUM, 0, 1700000000000ULL);
+    std::printf("  整包 %zu 字节（期望 75 = 32 + 41 + 2）\n", tn);
+    CHECK(tn == 75);
+    CHECK(decode(tbuf, tn, v));
+    CHECK(v.head.msg_id == MSG_CMD_TRACK);
+    CHECK(v.payload_len == sizeof(TrackCmdPayload));
+    TrackCmdPayload tcmdBack{};
+    CHECK(asPayload(v, tcmdBack));
+    CHECK(tcmdBack.task_type == 0x01);
+    CHECK(tcmdBack.batch_no == 2026);
+    CHECK(tcmdBack.distance == 8500.0f);
+    CHECK(tcmdBack.azimuth == 45.5f);
+    CHECK(tcmdBack.elevation == 12.0f);
+    CHECK(tcmdBack.course == 210.0f);
+    CHECK(tcmdBack.speed == 25.0f);
 
     // ---- 4. 篡改必须被发现 ----
     section("4. 篡改与截断检测");
@@ -150,15 +202,32 @@ int main() {
     tr.track.speed = 25.0f;
     tr.track.course = 210.0f;
     tr.track.intensity = -12.5f;
+    // A 裁决补齐的 21 B 字段（与 ieye_a::TrackPoint 一致）
+    tr.track.target_type = 0x01;
+    tr.track.target_size = 0x02;
+    tr.track.point_type = 0x01;
+    tr.track.track_type = 0x02;
+    tr.track.lost_count = 1;
+    tr.track.quality = 92;
+    tr.track.raw_distance = 8490.0f;
+    tr.track.raw_azimuth = 45.2f;
+    tr.track.raw_elevation = 11.8f;
     uint8_t buf4[256];
     const std::size_t n4 = encodeMsg(MSG_TRACK, tr, 9, 102, buf4, sizeof(buf4),
                                      ChecksumMode::CHECK_SUM, 0, 1700000000000ULL);
-    CHECK(n4 == 32 + 87 + 2);
+    std::printf("  整包 %zu 字节（期望 142 = 32 + 108 + 2）\n", n4);
+    CHECK(n4 == 142);
     CHECK(decode(buf4, n4, v));
     TrackPayload trBack{};
     CHECK(asPayload(v, trBack));
     CHECK(trBack.track.track_id == 1001);
     CHECK(trBack.track.azimuth == 45.5f);
+    CHECK(trBack.track.target_type == 0x01);
+    CHECK(trBack.track.target_size == 0x02);
+    CHECK(trBack.track.quality == 92);
+    CHECK(trBack.track.raw_distance == 8490.0f);
+    CHECK(trBack.track.raw_azimuth == 45.2f);
+    CHECK(trBack.track.raw_elevation == 11.8f);
 
     // ---- 8. 状态报文 ----
     section("8. 状态报文 0x3002");

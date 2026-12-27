@@ -9,8 +9,7 @@ cmake_minimum_required(VERSION 3.16)
 #
 # 【接入构建的方法】在仓库根 CMakeLists.txt 末尾追加一行：
 #     add_subdirectory(ieye_a)
-# 本目录当前未写进根 CMakeLists：两套协议实现并存期间，
-# 由谁接入构建需要先与 libs/protocol 负责人对齐，详见 README.md。
+# 现已由根 CMakeLists 接入，并与 libs/protocol 做编译期布局交叉校验，详见 README.md。
 # ===========================================================================
 project(ieye_a_protocol LANGUAGES CXX)
 

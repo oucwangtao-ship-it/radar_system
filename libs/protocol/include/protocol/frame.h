@@ -28,6 +28,8 @@ enum MsgId : uint16_t {
     MSG_CMD_SEARCH    = 0x1004,  // 雷达搜索任务
     MSG_CMD_TRACK     = 0x1005,  // 雷达跟踪任务
     MSG_CMD_DEPLOY    = 0x1008,  // 雷达展开/撤收任务
+    MSG_POS_CFG       = 0x2011,  // 雷达位置配置
+    MSG_POS_FB        = 0x2012,  // 雷达位置反馈
     MSG_SILENCE_CFG   = 0x2091,  // 静默区配置
     MSG_SILENCE_FB    = 0x2092,  // 静默区反馈
     MSG_TRACK         = 0x3001,  // 航迹报文（发现即上报）
