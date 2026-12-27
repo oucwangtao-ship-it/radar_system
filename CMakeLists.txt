@@ -14,6 +14,13 @@ enable_testing()
 
 add_subdirectory(libs/protocol)
 
+# 成员 A 的独立协议实现：接入根构建与 CI，让 ieyea_protocol_unit / ieyea_retry_unit
+# 共 336 条断言随 ctest 一起跑；同时给协议内核测试打开编译期布局交叉校验，
+# 防止 DEF-005 / CR-009 那种双实现字节分叉复发。
+add_subdirectory(ieye_a)
+target_include_directories(test_protocol PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/ieye_a)
+target_compile_definitions(test_protocol PRIVATE IEYE_A_CROSS_CHECK)
+
 # Qt 应用。只用 Core + Network 的（仿真器/配置端）不依赖 Widgets，
 # 依赖 Widgets 的（显示端）到那一步再单独加组件。
 option(RADAR_WITH_APPS "构建 Qt 应用（需要 Qt5）" ON)

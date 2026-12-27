@@ -52,12 +52,19 @@ std::size_t encodeMsg(uint16_t msg_id, const T& payload, uint8_t seq, uint32_t c
     return encode(msg_id, &payload, sizeof(T), seq, counter, out, cap, mode, device_id, utc_ms);
 }
 
+// 把原始字节按 packed 结构体 T 解释；长度不符返回 false
+// 上层（sim/ 等）只通过这里读字段，不自己写报文级 memcpy。
+template <typename T>
+bool asBytes(const uint8_t* data, std::size_t len, T& out) {
+    if (data == nullptr || len != sizeof(T)) return false;
+    std::memcpy(&out, data, sizeof(T));
+    return true;
+}
+
 // 把载荷按 T 解释；长度不符返回 false
 template <typename T>
 bool asPayload(const PacketView& p, T& out) {
-    if (p.payload_len != sizeof(T)) return false;
-    std::memcpy(&out, p.payload, sizeof(T));
-    return true;
+    return asBytes<T>(p.payload, p.payload_len, out);
 }
 
 }  // namespace radar::proto
