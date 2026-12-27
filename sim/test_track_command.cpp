@@ -61,6 +61,7 @@ CommandOutcome sendCmd(RadarSim& sim, uint8_t seq, const proto::TrackCmdPayload&
                          view.payload, view.payload_len);
 }
 
+// 注意：sim.tracks() 返回临时 vector，指针必须绑定到活着的快照，不能直接用临时值取地址
 const proto::TrackPayload* findTrack(const std::vector<proto::TrackPayload>& tracks,
                                      uint16_t id) {
     for (const proto::TrackPayload& t : tracks) {
@@ -115,7 +116,8 @@ int main() {
     {
         RadarSim sim(3000, 12);
         CHECK(sendPlain(sim, 1, proto::MSG_CMD_SEARCH).result == 1);
-        const auto before = findTrack(sim.tracks(), 1002);
+        const auto beforeTracks = sim.tracks();
+        const auto before = findTrack(beforeTracks, 1002);
         CHECK(before != nullptr);
         const float oldRange = before->track.range;
 
@@ -126,7 +128,8 @@ int main() {
         CHECK(sim.state() == proto::WorkState::STATE_TRACK);
         CHECK(sim.trackedBatch() == 1002);
 
-        const auto t = findTrack(sim.tracks(), 1002);
+        const auto afterTracks = sim.tracks();
+        const auto t = findTrack(afterTracks, 1002);
         CHECK(t != nullptr);
         if (t != nullptr) {
             CHECK(near(t->track.range, 2000.0f));
@@ -137,14 +140,15 @@ int main() {
             CHECK(t->track.track_type == 2);          // 跟踪态航迹类型
         }
         // 其他批号不受影响
-        const auto other = findTrack(sim.tracks(), 1003);
+        const auto other = findTrack(afterTracks, 1003);
         CHECK(other != nullptr && near(other->track.range,
                                        1500.0f + static_cast<float>((2 * 1200) % 12000)));
-        CHECK(!near(findTrack(sim.tracks(), 1002)->track.range, oldRange));
+        CHECK(!near(findTrack(afterTracks, 1002)->track.range, oldRange));
 
         // 命令锁定后 step 不漂移方位，距离按径向速度逼近（225° 正对 45° 方位）
         sim.step(100);
-        const auto moved = findTrack(sim.tracks(), 1002);
+        const auto movedTracks = sim.tracks();
+        const auto moved = findTrack(movedTracks, 1002);
         CHECK(near(moved->track.azimuth, 45.0f));
         CHECK(near(moved->track.range, 1997.0f));     // 30 m/s × 0.1 s
     }
@@ -160,7 +164,8 @@ int main() {
         CHECK(near(findTrack(sim.tracks(), 1001)->track.range, 1498.0f));
 
         CHECK(sendCmd(sim, 3, makeCmd(0x01, 1001, 0.0f, 0.0f, 0.0f, 90.0f, 20.0f)).result == 1);
-        CHECK(near(findTrack(sim.tracks(), 1001)->track.course, 90.0f));
+        const auto tracks1 = sim.tracks();
+        CHECK(near(findTrack(tracks1, 1001)->track.course, 90.0f));
         sim.step(100);
         CHECK(near(findTrack(sim.tracks(), 1001)->track.range, 1500.0f));
     }
