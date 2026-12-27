@@ -35,6 +35,11 @@ float wrapDeg(float v) {
     return (v < 0.0f) ? (v + 360.0f) : v;
 }
 
+float defaultAngularSpeed(uint16_t id) {
+    // 与确定性想定保持一致：id = 1001 + i 时角速度为 0.5 + (i % 4) * 0.3
+    return 0.5f + static_cast<float>((static_cast<int>(id) - 1001) % 4) * 0.3f;
+}
+
 }  // namespace
 
 RadarSim::RadarSim(qint64 dedupWindowMs, int targetCount)
@@ -54,7 +59,7 @@ RadarSim::RadarSim(qint64 dedupWindowMs, int targetCount)
         t.radialSpeed   = (i < 3)
                               ? -(8.0f + static_cast<float>(i) * 3.0f)
                               :  (8.0f + static_cast<float>(i % 5) * 3.0f);
-        t.angularSpeed  = 0.5f + static_cast<float>(i % 4) * 0.3f;
+        t.angularSpeed  = defaultAngularSpeed(t.id);
         t.alt           = 80.0f + static_cast<float>(i) * 25.0f;
         t.intensity     = -10.0f - static_cast<float>(i) * 0.5f;
         t.targetType    = static_cast<uint8_t>(i % 6);
@@ -171,7 +176,19 @@ CommandOutcome RadarSim::onMessage(uint16_t device_id, uint8_t seq, uint16_t msg
             break;
         }
         default:
-            out.result = applyCommand(msg_id, payload[0], &note);
+            if (msg_id == MSG_CMD_TRACK) {
+                // 0x1005 是 41 B 的独立字段表（含批号与 5 个目标参数），
+                // 不能像普通 17 B 命令那样只取 payload[0]。
+                proto::TrackCmdPayload cmd{};
+                if (!proto::asBytes(payload, payloadLen, cmd)) {
+                    out.result = -1;
+                    note       = "跟踪命令解析失败";
+                } else {
+                    out.result = applyTrackCommand(cmd, &note);
+                }
+            } else {
+                out.result = applyCommand(msg_id, payload[0], &note);
+            }
             break;
     }
     out.note = note;
@@ -210,29 +227,7 @@ int8_t RadarSim::applyCommand(uint16_t msg_id, uint8_t taskType, const char** no
             *note  = "转入搜索";
             return 1;
 
-        case MSG_CMD_TRACK: {
-            const bool startTrack = (taskType == 0x01);
-            if (!startTrack) {  // 取消跟踪：机扫雷达自动回搜索
-                if (state_ != WorkState::STATE_TRACK) {
-                    *note = "当前不在跟踪，取消失败";
-                    return -1;
-                }
-                state_ = WorkState::STATE_SEARCH;
-                *note  = "取消跟踪，回到搜索";
-                return 1;
-            }
-            if (!deployed_) {
-                *note = "未展开，拒绝跟踪";
-                return -1;
-            }
-            if (state_ != WorkState::STATE_SEARCH && state_ != WorkState::STATE_TRACK) {
-                *note = "需先进入搜索才能跟踪";
-                return -1;
-            }
-            state_ = WorkState::STATE_TRACK;
-            *note  = "转入跟踪";
-            return 1;
-        }
+        // MSG_CMD_TRACK 走 applyTrackCommand（41 B 独立字段表），不在此分支处理
 
         case MSG_CMD_DEPLOY:
             if (taskType == 0x01) {
@@ -250,6 +245,113 @@ int8_t RadarSim::applyCommand(uint16_t msg_id, uint8_t taskType, const char** no
             *note = "仿真器未实现该命令";
             return -1;
     }
+}
+
+int8_t RadarSim::applyTrackCommand(const proto::TrackCmdPayload& cmd, const char** note) {
+    const bool startTrack = (cmd.task_type == 0x01);
+    if (!startTrack) {  // 取消跟踪：机扫雷达自动回搜索，并解除命令锁定
+        if (state_ != WorkState::STATE_TRACK) {
+            *note = "当前不在跟踪，取消失败";
+            return -1;
+        }
+        for (Target& t : targets_) {
+            if (t.id == trackedBatch_) {
+                t.commandedCourse = -1.0f;
+                t.angularSpeed    = defaultAngularSpeed(t.id);
+            }
+        }
+        trackedBatch_ = 0;
+        state_        = WorkState::STATE_SEARCH;
+        *note         = "取消跟踪，回到搜索";
+        return 1;
+    }
+
+    if (!deployed_) {
+        *note = "未展开，拒绝跟踪";
+        return -1;
+    }
+    if (state_ != WorkState::STATE_SEARCH && state_ != WorkState::STATE_TRACK) {
+        *note = "需先进入搜索才能跟踪";
+        return -1;
+    }
+
+    // 协议字段表：distance/azimuth/elevation/course/speed 为 0 表示忽略；
+    // batch_no 非 0 指定被跟踪批号，若想定中没有该批号则拒绝，不静默吞参数。
+    Target* target = nullptr;
+    if (cmd.batch_no != 0) {
+        for (Target& t : targets_) {
+            if (t.id == cmd.batch_no) {
+                target = &t;
+                break;
+            }
+        }
+        if (target == nullptr) {
+            *note = "目标批号不存在";
+            return -1;
+        }
+    }
+
+    // 全部参数先校验，通过后才改状态机与目标，保证失败时原子回滚
+    if (cmd.distance != 0.0f && (cmd.distance < kMinRangeM || cmd.distance > kDetectRangeM)) {
+        *note = "跟踪距离越界";
+        return -1;
+    }
+    if (cmd.azimuth != 0.0f && (cmd.azimuth < 0.0f || cmd.azimuth >= 360.0f)) {
+        *note = "跟踪方位越界";
+        return -1;
+    }
+    if (cmd.elevation != 0.0f && (cmd.elevation < -90.0f || cmd.elevation > 90.0f)) {
+        *note = "跟踪俯仰越界";
+        return -1;
+    }
+    if (cmd.course != 0.0f && (cmd.course < 0.0f || cmd.course >= 360.0f)) {
+        *note = "跟踪航向越界";
+        return -1;
+    }
+    if (cmd.speed < 0.0f || cmd.speed > 1000.0f) {
+        *note = "跟踪速度越界";
+        return -1;
+    }
+
+    // 航向相对"目标->雷达"连线的夹角 <90° 判为逼近，径向速度取负
+    const auto radialSign = [](float courseDeg, float azDeg) -> float {
+        const double toRadar = wrapDeg(azDeg + 180.0f) * kPi / 180.0;
+        const double course  = courseDeg * kPi / 180.0;
+        return std::cos(course - toRadar) > 0.0 ? -1.0f : 1.0f;
+    };
+
+    if (target != nullptr) {
+        if (cmd.distance != 0.0f)  target->range     = cmd.distance;
+        if (cmd.azimuth != 0.0f)   target->azimuth   = wrapDeg(cmd.azimuth);
+        if (cmd.elevation != 0.0f) target->elevation = cmd.elevation;
+
+        const bool hasCourse = (cmd.course != 0.0f);
+        const bool hasSpeed  = (cmd.speed  != 0.0f);
+        if (hasCourse) {
+            target->commandedCourse = cmd.course;
+            target->radialSpeed = radialSign(cmd.course, target->azimuth) *
+                                  std::fabs(target->radialSpeed);
+        }
+        if (hasSpeed) {
+            const float course = hasCourse
+                                     ? cmd.course
+                                     : wrapDeg(target->azimuth +
+                                               (target->radialSpeed >= 0.0f ? 0.0f : 180.0f));
+            target->radialSpeed = radialSign(course, target->azimuth) * cmd.speed;
+        }
+        // 一旦命令给出位置/运动覆盖，锁定该批号方位不再自行漂移，保证 0x3001 可复现
+        if (hasCourse || hasSpeed || cmd.distance != 0.0f ||
+            cmd.azimuth != 0.0f || cmd.elevation != 0.0f) {
+            target->angularSpeed = 0.0f;
+        }
+        trackedBatch_ = target->id;
+    } else {
+        trackedBatch_ = 0;
+    }
+
+    state_ = WorkState::STATE_TRACK;
+    *note  = trackedBatch_ ? "转入跟踪（已应用目标参数）" : "转入跟踪";
+    return 1;
 }
 
 bool RadarSim::inSilenceZone(float azimuthDeg) const {
@@ -336,7 +438,10 @@ std::vector<proto::TrackPayload> RadarSim::tracks() const {
         const double tangential = t.range * kPi / 180.0 * t.angularSpeed;
         p.speed                 = static_cast<float>(
             std::hypot(static_cast<double>(t.radialSpeed), tangential));
-        p.course                = wrapDeg(t.azimuth + (t.radialSpeed >= 0.0f ? 0.0f : 180.0f));
+        p.course                = (t.commandedCourse >= 0.0f)
+                                      ? t.commandedCourse
+                                      : wrapDeg(t.azimuth +
+                                                (t.radialSpeed >= 0.0f ? 0.0f : 180.0f));
         p.intensity             = t.intensity;
         p.target_type           = t.targetType;
         p.target_size           = t.targetSize;

@@ -53,6 +53,7 @@ public:
     double radarLat() const { return lat_; }
     float radarAlt() const { return alt_; }
     int targetCount() const { return static_cast<int>(targets_.size()); }
+    uint16_t trackedBatch() const { return trackedBatch_; }
 
 private:
     struct Target {
@@ -66,9 +67,11 @@ private:
         float    intensity;     // 强度，dB
         uint8_t  targetType;
         uint8_t  targetSize;
+        float    commandedCourse = -1.0f;  // <0 表示按径向速度推导；≥0 为 0x1005 指定的航向
     };
 
     int8_t applyCommand(uint16_t msg_id, uint8_t taskType, const char** note);
+    int8_t applyTrackCommand(const proto::TrackCmdPayload& cmd, const char** note);
     bool inSilenceZone(float azimuthDeg) const;
 
     struct CmdRecord {
@@ -94,6 +97,7 @@ private:
     float    alt_          = 50.0f;       // 雷达海拔，米
     uint16_t silenceStart_ = 0;           // [0,36000]，单位 0.01 度，0/0 表示无静默区
     uint16_t silenceEnd_   = 0;
+    uint16_t trackedBatch_ = 0;           // 0x1005 指定的被跟踪批号，0 表示未指定
     qint64   elapsedMs_    = 0;
 };
 

@@ -7,7 +7,8 @@ on:
     branches: [main, dev]
 
 jobs:
-  windows:
+  protocol:
+    name: 协议内核与 ieye_a（无 Qt）
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,8 +18,7 @@ jobs:
         # 写死生成器会直接报 "could not find any instance of Visual Studio"。
         # 交给 CMake 自己挑镜像里最新的 VS，镜像再升级也不会挂。
         #
-        # RADAR_WITH_APPS=OFF：CI 镜像里没有 Qt5，暂不构建 Qt 应用。
-        # TODO(S3)：给 CI 装 Qt 5.15.2（install-qt-action），把 sim/console/display 纳入编译验证。
+        # 本作业只验不依赖 Qt 的协议内核，确保 Qt 安装/ABI 波动不影响主协议门禁。
         run: cmake -S . -B build -A x64 -DRADAR_WITH_APPS=OFF
 
       - name: 编译
@@ -26,3 +26,29 @@ jobs:
 
       - name: 跑协议内核与 ieye_a 自测
         run: ctest --test-dir build -C Debug --output-on-failure
+
+  apps-qt5:
+    name: Qt 应用与威胁排序单测
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Qt 5.15.2 (MSVC 2019 64-bit)
+        # 与仓库 Qt5 5.15 契约一致；MSVC 2015-2022 ABI 兼容，Qt/bin 会加入 PATH
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '5.15.2'
+          host: 'windows'
+          target: 'desktop'
+          arch: 'win64_msvc2019_64'
+          cache: true
+
+      - name: 配置
+        # 打开 RADAR_WITH_APPS：编译 sim/ 与 ui/strike/，并把 threat_ranking_unit 纳入 ctest
+        run: cmake -S . -B build-qt -A x64 -DRADAR_WITH_APPS=ON -DCMAKE_PREFIX_PATH="${{ env.QT_ROOT_DIR }}"
+
+      - name: 编译
+        run: cmake --build build-qt --config Debug
+
+      - name: 跑全量 ctest（协议内核 + ieye_a + 威胁排序）
+        run: ctest --test-dir build-qt -C Debug --output-on-failure

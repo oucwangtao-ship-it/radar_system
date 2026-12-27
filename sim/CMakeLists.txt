@@ -1,12 +1,23 @@
 set(CMAKE_AUTOMOC ON)
 
+# 状态机核心独立成静态库，便于不启网络地单测 0x1005 跟踪命令参数
+add_library(radar_sim_core STATIC
+    radar_sim.cpp
+)
+target_link_libraries(radar_sim_core PUBLIC protocol Qt5::Core)
+
 add_executable(radar_sim
     main.cpp
-    radar_sim.cpp
 )
 
 # protocol 是只读依赖：任何三端共用的字节处理都不许在 sim 里重写
-target_link_libraries(radar_sim PRIVATE protocol Qt5::Core Qt5::Network)
+target_link_libraries(radar_sim PRIVATE radar_sim_core Qt5::Core Qt5::Network)
+
+add_executable(test_track_command
+    test_track_command.cpp
+)
+target_link_libraries(test_track_command PRIVATE radar_sim_core)
+add_test(NAME track_command_unit COMMAND test_track_command)
 
 # 任务 5 威胁排序 V0.1：直接产出 E 的 radar::ui::ThreatScoredTarget
 add_library(threat_ranking STATIC
