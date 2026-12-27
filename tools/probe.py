@@ -106,7 +106,8 @@ def position_payload(lon: float, lat: float, alt: float) -> bytes:
 def build_command(args) -> bytes:
     mid = args.msg_id
     if mid == 0x1005:
-        payload = track_cmd_payload(args.task, args.batch)
+        payload = track_cmd_payload(args.task, args.batch, args.distance,
+                                    args.azimuth, args.elevation, args.course, args.speed)
     elif mid == MSG_QUERY:
         payload = query_payload(args.query)
     elif mid == MSG_SILENCE_CFG:
@@ -222,6 +223,11 @@ def main() -> int:
     ap.add_argument("-t", "--task", type=lambda s: int(s, 0), default=1, help="任务类型")
     ap.add_argument("-b", "--batch", type=lambda s: int(s, 0), default=0,
                     help="0x1005 目标批号，默认 0")
+    ap.add_argument("--distance", type=float, default=0.0, help="0x1005 目标距离（米），0 忽略")
+    ap.add_argument("--azimuth", type=float, default=0.0, help="0x1005 目标方位（度），0 忽略")
+    ap.add_argument("--elevation", type=float, default=0.0, help="0x1005 目标俯仰（度），0 忽略")
+    ap.add_argument("--course", type=float, default=0.0, help="0x1005 目标航向（度），0 忽略")
+    ap.add_argument("--speed", type=float, default=0.0, help="0x1005 目标速度（m/s），0 忽略")
     ap.add_argument("--query", type=lambda s: int(s, 0), default=MSG_SILENCE_FB,
                     help="0xF001 查询的反馈报文 ID，默认 0x2092")
     ap.add_argument("--start", type=lambda s: int(s, 0), default=3000,
