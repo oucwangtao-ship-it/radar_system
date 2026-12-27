@@ -26,11 +26,11 @@ struct CommandOutcome {
 
 class RadarSim {
 public:
-    // dedupWindowMs：多长时间的相同 seq 视为"同一条命令的重发"
+    // dedupWindowMs：多长时间内相同的 (device_id, msg_id, seq) 视为"同一条命令的重发"
     explicit RadarSim(qint64 dedupWindowMs = 3000);
 
     // 处理一帧报文。payload 指向去掉帧头和校验位后的载荷。
-    CommandOutcome onMessage(uint8_t seq, uint16_t msg_id,
+    CommandOutcome onMessage(uint16_t device_id, uint8_t seq, uint16_t msg_id,
                              const uint8_t* payload, std::size_t payloadLen);
 
     WorkState state() const { return state_; }
@@ -41,12 +41,17 @@ private:
     int8_t applyCommand(uint16_t msg_id, uint8_t taskType, const char** note);
 
     struct CmdRecord {
-        qint64 at     = -1;  // 上次执行的时刻，-1 表示没执行过
-        int8_t result = 0;
+        qint64   at        = -1;  // 上次执行的时刻，-1 表示没执行过
+        int8_t   result    = 0;
+        uint8_t  seq       = 0;   // 以下三项共同构成去重键
+        uint16_t msg_id    = 0;   // 3 秒内同 seq 不同 msg_id 不能互相吞掉（DEF-002）
+        uint16_t device_id = 0;   // 不同设备来源互不影响
     };
 
-    // seq 是 uint8_t（0-255），正好 256 个槽位，不用 map
-    std::array<CmdRecord, 256> recent_{};
+    // 环形表按三元组查找，避免单槽位在"同 seq 不同命令交错"时互相覆盖
+    static constexpr std::size_t kDedupSlots = 64;
+    std::array<CmdRecord, kDedupSlots> recent_{};
+    std::size_t nextSlot_ = 0;
 
     WorkState state_    = WorkState::STATE_STANDBY;  // 上电初始化完默认待机
     bool      deployed_ = true;                      // 仿真器默认已展开

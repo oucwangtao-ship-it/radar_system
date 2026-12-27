@@ -1,10 +1,11 @@
 // ---------------------------------------------------------------------------
 // radar_sim —— 雷达仿真器
-// 第 1 步目标：起得来、收得到、看得懂。
+// 当前完成到第 2 步：起得来、收得到、看得懂、能应答命令。
 //   1. 绑定 UDP 端口（默认 127.0.0.1:0x1888 = 6280）
-//   2. 收到任何包先交给 libproto 解码
-//   3. 解码成功打印报文名/序号/载荷长度；失败计入非法包并打印
-// 这一步**不回应**任何命令——回应在下一步（状态机 + 0xF000）里做。
+//   2. 收到任何包先交给 libproto 解码，非法包拦截计数并双写日志
+//   3. 合法命令交 RadarSim 状态机执行，按 (device_id, msg_id, seq) 3 秒去重，
+//      原路返回 0xF000 应答
+// 后续：0x3002 状态报文（50 Hz / 10 Hz 可配）、0x3001 航迹报文与威胁排序。
 // ---------------------------------------------------------------------------
 #include <QCommandLineParser>
 #include <QCoreApplication>
@@ -67,6 +68,7 @@ int main(int argc, char* argv[]) {
     const quint16 port = parser.value(portOpt).toUShort(&portOk, 0);
     if (!portOk) {
         qCritical().noquote() << "端口参数不合法：" << parser.value(portOpt);
+        radar::log::shutdown();
         return 2;
     }
     const QHostAddress addr(parser.value(addrOpt));
@@ -75,6 +77,7 @@ int main(int argc, char* argv[]) {
     if (!sock.bind(addr, port)) {
         qCritical().noquote() << "绑定失败：" << sock.errorString()
                               << "（端口被别人占用？先查 netstat -ano | findstr 6280）";
+        radar::log::shutdown();
         return 1;
     }
     qInfo().noquote() << QString("radar_sim 启动｜监听 %1:%2（0x%3）")
@@ -112,8 +115,8 @@ int main(int argc, char* argv[]) {
             }
 
             ++goodCount;
-            const radar::sim::CommandOutcome outcome =
-                sim.onMessage(v.head.seq, v.head.msg_id, v.payload, v.payload_len);
+            const radar::sim::CommandOutcome outcome = sim.onMessage(
+                v.head.device_id, v.head.seq, v.head.msg_id, v.payload, v.payload_len);
 
             if (!outcome.isCommand) {
                 qInfo().noquote() << QString("[#%1] %2 seq=%3 载荷=%4B（非命令，暂不处理）")
@@ -150,5 +153,8 @@ int main(int argc, char* argv[]) {
         }
     });
 
-    return app.exec();
+    const int exitCode = app.exec();
+    // DEF-003：退出前显式释放日志文件句柄，保证最后一条日志落盘
+    radar::log::shutdown();
+    return exitCode;
 }
