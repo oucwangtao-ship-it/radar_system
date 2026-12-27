@@ -8,8 +8,8 @@ cmake_minimum_required(VERSION 3.16)
 #           test_protocol 等同名 target 冲突（CMake policy CMP0002）。
 #
 # 【接入构建的方法】在仓库根 CMakeLists.txt 末尾追加一行：
-#     add_subdirectory(libs/ieye_a)
-# 本目录当前不写进根 CMakeLists，属有意为之：两套协议实现并存期间，
+#     add_subdirectory(ieye_a)
+# 本目录当前未写进根 CMakeLists：两套协议实现并存期间，
 # 由谁接入构建需要先与 libs/protocol 负责人对齐，详见 README.md。
 # ===========================================================================
 project(ieye_a_protocol LANGUAGES CXX)

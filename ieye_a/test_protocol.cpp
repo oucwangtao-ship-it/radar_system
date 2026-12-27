@@ -96,8 +96,9 @@ static void test_track_pack() {
     // msg_id = 0x3001
     CHECK_EQ(pkt[16], 0x01);
     CHECK_EQ(pkt[17], 0x30);
-    // checksum_type = 2 (CRC16)
-    CHECK_EQ(pkt[26], 0x02);
+    // checksum_type = 1 (和校验)，取协议帧头字段的默认值
+    CHECK_EQ(ctx.checksum_type, kChecksumSum);
+    CHECK_EQ(pkt[26], 0x01);
     // seq 首包为 0，msg_count 首包为 1
     CHECK_EQ(pkt[27], 0x00);
     CHECK_EQ(pkt[28], 0x01);
