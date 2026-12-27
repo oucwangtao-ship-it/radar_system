@@ -49,7 +49,11 @@ RadarSim::RadarSim(qint64 dedupWindowMs, int targetCount)
         t.range         = 1500.0f + static_cast<float>((i * 1200) % 12000);
         t.azimuth       = wrapDeg(15.0f + static_cast<float>(i) * 29.0f);
         t.elevation     = 2.0f + static_cast<float>(i % 7) * 1.5f;
-        t.radialSpeed   = 8.0f + static_cast<float>(i % 5) * 3.0f;
+        // 前 3 批为逼近目标（径向速度为负，course = azimuth+180 正对我方），
+        // 其余为远离目标：让威胁排序三档（高/中/低）在真态势下有可解释的分布。
+        t.radialSpeed   = (i < 3)
+                              ? -(8.0f + static_cast<float>(i) * 3.0f)
+                              :  (8.0f + static_cast<float>(i % 5) * 3.0f);
         t.angularSpeed  = 0.5f + static_cast<float>(i % 4) * 0.3f;
         t.alt           = 80.0f + static_cast<float>(i) * 25.0f;
         t.intensity     = -10.0f - static_cast<float>(i) * 0.5f;

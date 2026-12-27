@@ -26,7 +26,10 @@ target_compile_definitions(test_protocol PRIVATE IEYE_A_CROSS_CHECK)
 option(RADAR_WITH_APPS "构建 Qt 应用（需要 Qt5）" ON)
 
 if (RADAR_WITH_APPS)
-    find_package(Qt5 5.15 REQUIRED COMPONENTS Core Network)
+    find_package(Qt5 5.15 REQUIRED COMPONENTS Core Network Widgets)
+    # E 的任务 7 打击控件库：提供 IStrikeBackend / StrikeWidget，
+    # B 的威胁排序与真态势适配器编译期直接对齐这里的类型契约
+    add_subdirectory(ui/strike)
     add_subdirectory(sim)
     # add_subdirectory(console)
     # add_subdirectory(display)
