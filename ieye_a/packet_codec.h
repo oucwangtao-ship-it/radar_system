@@ -29,7 +29,9 @@ struct TxContext {
     uint8_t  seq       = 0;
     uint32_t msg_count = 0;
     uint16_t dev_id    = 0;
-    ChecksumType checksum_type = kChecksumCrc16;
+    // 默认和校验：与协议帧头字段"校验方式"的默认值 1 一致。
+    // 两种算法都已实现，按帧头字段切换即可（CRC-16/MODBUS 见 crc16Modbus）。
+    ChecksumType checksum_type = kChecksumSum;
 
     uint8_t  nextSeq();       // 0..255 循环
     uint32_t nextCount();     // 单调自增
@@ -132,7 +134,7 @@ inline bool peekMsgId(const uint8_t* buf, std::size_t len, uint16_t& msg_id) {
     if (len < kHeadSize) return false;
     FrameHead h;
     std::memcpy(&h, buf, sizeof(h));
-    if (h.magic[0] != kMagic[0] || h.magic[3] != kMagic[3]) return false;
+    if (std::memcmp(h.magic, kMagic, sizeof(kMagic)) != 0) return false;
     msg_id = h.msg_id;
     return true;
 }
