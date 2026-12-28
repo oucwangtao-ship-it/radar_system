@@ -1,0 +1,73 @@
+#pragma once
+#include "config.h"
+#include "comparison.h"
+#include "history.h"
+#include "status_view.h"
+#include "network_config.h"
+#include "position_config.h"
+#include "virtual_session.h"
+#include <fstream>
+
+namespace radar::cfg {
+struct Feedback {
+    int code;
+    std::string message;
+    int field = -1;  // 表单错误对应的输入框序号，-1 表示非字段错误。
+};
+
+// 每个窗口持有一个实例，配置和虚拟会话在多次操作间保留。
+class ConsoleService {
+public:
+    explicit ConsoleService(std::string scenario = "manual");
+    void started() { record("app", {0, "startup"}); }
+    void stopped(int code);
+    bool logOk() const { return log_.good(); }
+    static HistoryResult history(const HistoryQuery& query = {}) { return readHistory(query); }
+
+    Feedback setPosition(const PositionConfig::Fields& fields, bool save = false);
+    Feedback loadPosition();
+    Feedback resetPosition(bool save = false) { return setPosition(PositionSpec::defaults(), save); }
+    const PositionConfig::Fields& position() const { return position_.read(); }
+
+    Feedback setNetwork(const NetworkConfig::Fields& fields, bool save = false);
+    Feedback loadNetwork();
+    Feedback resetNetwork(bool save = false) { return setNetwork(NetworkSpec::defaults(), save); }
+    const NetworkConfig::Fields& network() const { return network_.read(); }
+
+    Feedback setZone(std::string_view start, std::string_view end,
+                     bool save = false, bool simulateFailure = false);
+    Feedback loadZone();
+    Feedback resetZone();
+    auto zone() const { return zone_.read(); }
+
+    Feedback frequencyNotice();
+    QueryResult query(ParameterGroup group);
+    StatusView status(StatusExample example = StatusExample::standby) const {
+        return sampleStatus(session_.state(), example);
+    }
+    Feedback showStatus(StatusExample example);
+    using Event = VirtualSession::Event;
+    VirtualSession::State state() const { return session_.state(); }
+    Event connect() { return record(session_.connect()); }
+    Event disconnect() { return record(session_.disconnect()); }
+    Event start() { return record(session_.start()); }
+    Event respond(std::uint64_t sequence, bool accepted) {
+        return record(session_.respond(sequence, accepted));
+    }
+    std::vector<Event> advance(VirtualSession::Millis delta);
+    std::vector<Event> simulate(std::string_view scenario);
+    static std::string describeEvent(const Event& event);
+    Feedback invalidArguments(std::string_view group);
+
+private:
+    std::ofstream log_{logFile, std::ios::app};
+    std::string scenario_;
+    PositionConfig position_;
+    NetworkConfig network_;
+    Store zone_;
+    VirtualSession session_;
+
+    Feedback record(std::string_view group, Feedback feedback, bool warning = false);
+    Event record(Event event);
+};
+}
