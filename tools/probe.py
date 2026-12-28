@@ -33,6 +33,8 @@ MSG_ACK = 0xF000
 MSG_QUERY = 0xF001
 MSG_POS_CFG = 0x2011
 MSG_POS_FB = 0x2012
+MSG_IP_CFG = 0x2081
+MSG_IP_FB = 0x2082
 MSG_SILENCE_CFG = 0x2091
 MSG_SILENCE_FB = 0x2092
 MSG_TRACK = 0x3001
@@ -47,6 +49,7 @@ MSG_CMD = {
     0x1008: "展开/撤收",
     MSG_QUERY: "雷达参数查询",
     MSG_POS_CFG: "雷达位置配置",
+    MSG_IP_CFG: "雷达IP配置",
     MSG_SILENCE_CFG: "静默区配置",
 }
 
@@ -103,6 +106,22 @@ def position_payload(lon: float, lat: float, alt: float) -> bytes:
     return struct.pack("<ddf16s", lon, lat, alt, b"\x00" * 16)
 
 
+def ipv4_to_u32(text: str) -> int:
+    """192.168.1.255 -> 0xC0A801FF，与 ieye_a::Ip4Tuple 的小端 uint32 存储一致。"""
+    return struct.unpack(">I", socket.inet_aton(text))[0]
+
+
+def ip_cfg_payload(mode: int, dsp_id: int, ip: str, mask: str,
+                   gateway: str, ip_port: int) -> bytes:
+    """0x2081 IP 配置载荷：130 B（整包 164 B），与 ieye_a::IpCfgBody 逐字节一致。"""
+    tuple_fmt = "<IIIH"
+    empty = struct.pack(tuple_fmt, 0, 0, 0, 0)
+    dsp_now = struct.pack(tuple_fmt, ipv4_to_u32(ip), ipv4_to_u32(mask),
+                          ipv4_to_u32(gateway), ip_port)
+    return (struct.pack("<BB", mode & 0xFF, dsp_id & 0xFF) + dsp_now +
+            empty * 7 + b"\x00" * 16)
+
+
 def build_command(args) -> bytes:
     mid = args.msg_id
     if mid == 0x1005:
@@ -114,6 +133,9 @@ def build_command(args) -> bytes:
         payload = silence_payload(args.start, args.end)
     elif mid == MSG_POS_CFG:
         payload = position_payload(args.lon, args.lat, args.alt)
+    elif mid == MSG_IP_CFG:
+        payload = ip_cfg_payload(args.ip_mode, args.dsp, args.ip,
+                                 args.mask, args.gateway, args.ip_port)
     else:
         payload = cmd_payload(args.task)
     return build_frame(mid, payload, seq=args.seq,
@@ -237,6 +259,15 @@ def main() -> int:
     ap.add_argument("--lon", type=float, default=117.123456, help="0x2011 经度")
     ap.add_argument("--lat", type=float, default=31.123456, help="0x2011 纬度")
     ap.add_argument("--alt", type=float, default=50.0, help="0x2011 海拔（米）")
+    ap.add_argument("--ip-mode", type=lambda s: int(s, 0), default=0,
+                    help="0x2081 配置模式：0 批量 / 1 指定，默认 0")
+    ap.add_argument("--dsp", type=lambda s: int(s, 0), default=0,
+                    help="0x2081 DSP 编号（批量模式忽略），默认 0")
+    ap.add_argument("--ip", default="192.0.2.10", help="0x2081 DSP IP 地址")
+    ap.add_argument("--mask", default="255.255.255.0", help="0x2081 子网掩码")
+    ap.add_argument("--gateway", default="192.0.2.1", help="0x2081 网关")
+    ap.add_argument("--ip-port", type=lambda s: int(s, 0), default=6280,
+                    help="0x2081 DSP 端口，默认 6280")
     ap.add_argument("-s", "--seq", type=lambda s: int(s, 0), default=1, help="报文序号 0-255")
     ap.add_argument("--seconds", type=float, default=10.0, help="listen 模式抓取秒数，默认 10")
     ap.add_argument("--hex", action="store_true", help="只打印字节，不发送")
