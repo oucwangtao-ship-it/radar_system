@@ -31,6 +31,7 @@ if (RADAR_WITH_APPS)
     # B 的威胁排序与真态势适配器编译期直接对齐这里的类型契约
     add_subdirectory(ui/strike)
     add_subdirectory(sim)
+    # C 的显示端：独立进程 radar_display，收 0x3001/0x3002 画 PPI
+    add_subdirectory(display)
     # add_subdirectory(console)
-    # add_subdirectory(display)
 endif()
