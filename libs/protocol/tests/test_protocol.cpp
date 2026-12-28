@@ -22,6 +22,8 @@ static_assert(sizeof(radar::proto::AckPayload)       == sizeof(ieye::AckBody));
 static_assert(sizeof(radar::proto::QueryPayload)     == sizeof(ieye::QueryBody));
 static_assert(sizeof(radar::proto::SilenceZonePayload) == sizeof(ieye::SilentZoneBody));
 static_assert(sizeof(radar::proto::PositionPayload)  == sizeof(ieye::PositionBody));
+static_assert(sizeof(radar::proto::Ip4Tuple)         == sizeof(ieye::Ip4Tuple));
+static_assert(sizeof(radar::proto::IpConfigPayload)  == sizeof(ieye::IpCfgBody));
 static_assert(sizeof(radar::proto::TrackInfo)        == sizeof(ieye::TrackPoint));
 static_assert(sizeof(radar::proto::TrackPayload)     == sizeof(ieye::TrackReportBody));
 static_assert(sizeof(radar::proto::StatusPayload)    == sizeof(ieye::StatusReportBody));

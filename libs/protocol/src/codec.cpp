@@ -105,6 +105,8 @@ const char* msgName(uint16_t id) {
         case MSG_CMD_DEPLOY:   return "CMD_DEPLOY(0x1008)";
         case MSG_POS_CFG:      return "POS_CFG(0x2011)";
         case MSG_POS_FB:       return "POS_FB(0x2012)";
+        case MSG_IP_CFG:       return "IP_CFG(0x2081)";
+        case MSG_IP_FB:        return "IP_FB(0x2082)";
         case MSG_SILENCE_CFG:  return "SILENCE_CFG(0x2091)";
         case MSG_SILENCE_FB:   return "SILENCE_FB(0x2092)";
         case MSG_TRACK:        return "TRACK(0x3001)";

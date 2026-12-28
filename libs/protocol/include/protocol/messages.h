@@ -61,6 +61,30 @@ struct PositionPayload {
     uint8_t reserved[16];
 };
 
+// 雷达 IP 配置/反馈：0x2081 / 0x2082
+// 依据：A 的 ieye_a::IpCfgBody（Issue #5 裁决以 ieye_a 为准），共 8 组四元组、130 B（整包 164 B）。
+// 下发时仅前两组（mode/dsp_id + dsp_now）生效，其余字段按协议原文由雷达忽略。
+struct Ip4Tuple {
+    uint32_t ip;            // 小端存储，例 192.168.1.255 -> 0xC0A801FF
+    uint32_t mask;          // 连续子网掩码
+    uint32_t gateway;
+    uint16_t port;
+};
+
+struct IpConfigPayload {
+    uint8_t   mode;          // @0  0x00 批量模式（忽略 dsp_id）/ 0x01 指定模式
+    uint8_t   dsp_id;        // @1  DSP 编号，批量模式忽略
+    Ip4Tuple  dsp_now;       // @2  当前 DSP 四元组
+    Ip4Tuple  dsp_fb;        // @16 反馈用（下发时忽略）
+    Ip4Tuple  tcp_now;       // @30
+    Ip4Tuple  tcp_fb;        // @44
+    Ip4Tuple  udp_now;       // @58
+    Ip4Tuple  udp_fb;        // @72
+    Ip4Tuple  cli_udp_now;   // @86
+    Ip4Tuple  cli_udp_fb;    // @100
+    uint8_t   reserved[16];  // @114
+};
+
 // 航迹信息：71 字节，被 0x3001 引用
 // 依据：A 在 Issue #5 对协议原文「航迹信息结构体」表的裁决（DEF-005 / CR-009），
 // 与 ieye_a::TrackPoint 逐字节一致；旧的 50 B 版本缺目标类型/尺寸/航迹质量/原始极坐标等 21 B。
@@ -136,6 +160,8 @@ static_assert(sizeof(AckPayload)         == 19,  "应答载荷应为 19 字节")
 static_assert(sizeof(QueryPayload)       == 18,  "查询载荷应为 18 字节");
 static_assert(sizeof(SilenceZonePayload) == 20,  "静默区载荷应为 20 字节");
 static_assert(sizeof(PositionPayload)    == 36,  "位置载荷应为 36 字节");
+static_assert(sizeof(Ip4Tuple)           == 14,  "IP 四元组应为 14 字节（与 ieye_a::Ip4Tuple 一致）");
+static_assert(sizeof(IpConfigPayload)    == 130, "0x2081 IP 配置载荷应为 130 字节（整包 164 B）");
 static_assert(sizeof(TrackInfo)          == 71,  "航迹信息应为 71 字节（与 ieye_a::TrackPoint 一致）");
 static_assert(sizeof(TrackPayload)       == 108, "0x3001 航迹载荷应为 108 字节（整包 142 B）");
 static_assert(sizeof(StatusPayload)      == 166, "状态载荷应为 166 字节");
@@ -143,6 +169,8 @@ static_assert(sizeof(StatusPayload)      == 166, "状态载荷应为 166 字节"
 // 关键字段偏移与 ieye_a::TrackCmdBody / TrackPoint / TrackReportBody 逐字节对齐
 static_assert(offsetof(TrackCmdPayload, batch_no)    == 1,  "TrackCmdPayload.batch_no 偏移");
 static_assert(offsetof(TrackCmdPayload, reserved)    == 25, "TrackCmdPayload.reserved 偏移");
+static_assert(offsetof(IpConfigPayload, dsp_now)     == 2,  "IpConfigPayload.dsp_now 偏移");
+static_assert(offsetof(IpConfigPayload, reserved)    == 114,"IpConfigPayload.reserved 偏移");
 static_assert(offsetof(TrackInfo, target_type)       == 50, "TrackInfo.target_type 偏移");
 static_assert(offsetof(TrackInfo, quality)           == 55, "TrackInfo.quality 偏移");
 static_assert(offsetof(TrackInfo, raw_distance)      == 56, "TrackInfo.raw_distance 偏移");

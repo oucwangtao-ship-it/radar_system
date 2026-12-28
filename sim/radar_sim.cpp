@@ -14,6 +14,7 @@ using proto::MSG_CMD_DEPLOY;
 using proto::MSG_CMD_SEARCH;
 using proto::MSG_CMD_STANDBY;
 using proto::MSG_CMD_TRACK;
+using proto::MSG_IP_CFG;
 using proto::MSG_POS_CFG;
 using proto::MSG_POS_FB;
 using proto::MSG_QUERY_STATUS;
@@ -38,6 +39,18 @@ float wrapDeg(float v) {
 float defaultAngularSpeed(uint16_t id) {
     // 与确定性想定保持一致：id = 1001 + i 时角速度为 0.5 + (i % 4) * 0.3
     return 0.5f + static_cast<float>((static_cast<int>(id) - 1001) % 4) * 0.3f;
+}
+
+// 连续子网掩码：前面全是 1、后面全是 0（0 与 0xFFFFFFFF 亦合法）
+bool validMask(uint32_t m) {
+    const uint32_t inv = ~m;
+    return (inv & (inv + 1u)) == 0u;
+}
+
+bool validIp4Tuple(const proto::Ip4Tuple& t) {
+    return validMask(t.mask) &&
+           (t.gateway == 0 || (t.ip & t.mask) == (t.gateway & t.mask)) &&
+           t.port >= 1 && t.port <= 65535;
 }
 
 }  // namespace
@@ -91,6 +104,7 @@ CommandOutcome RadarSim::onMessage(uint16_t device_id, uint8_t seq, uint16_t msg
         case MSG_CMD_DEPLOY:   // 0x1008
         case MSG_QUERY_STATUS: // 0xF001
         case MSG_POS_CFG:      // 0x2011
+        case MSG_IP_CFG:       // 0x2081
         case MSG_SILENCE_CFG:  // 0x2091
             break;
         default:
@@ -105,6 +119,7 @@ CommandOutcome RadarSim::onMessage(uint16_t device_id, uint8_t seq, uint16_t msg
         case MSG_CMD_TRACK:    expectLen = sizeof(proto::TrackCmdPayload);    break;
         case MSG_QUERY_STATUS: expectLen = sizeof(proto::QueryPayload);       break;
         case MSG_POS_CFG:      expectLen = sizeof(proto::PositionPayload);    break;
+        case MSG_IP_CFG:       expectLen = sizeof(proto::IpConfigPayload);    break;
         case MSG_SILENCE_CFG:  expectLen = sizeof(proto::SilenceZonePayload); break;
         default:               break;
     }
@@ -141,6 +156,22 @@ CommandOutcome RadarSim::onMessage(uint16_t device_id, uint8_t seq, uint16_t msg
                 out.result        = 1;
                 out.feedbackMsgId = q.query_msg_id;
                 note              = "查询回读";
+            }
+            break;
+        }
+        case MSG_IP_CFG: {
+            proto::IpConfigPayload p{};
+            // 0x2082 按 CR-004 待教师确认，暂不实现反馈报文；应答统一走 0xF000。
+            // 配置仅保存在仿真器内存态并提示"需下电重启生效"，绝不修改本机网卡。
+            if (!proto::asBytes(payload, payloadLen, p) ||
+                (p.mode != 0x00 && p.mode != 0x01) ||
+                p.dsp_id > 7 || !validIp4Tuple(p.dsp_now)) {
+                out.result = -1;
+                note       = "IP 配置非法（模式/DSP/掩码/网关/端口）";
+            } else {
+                ipConfig_ = p;
+                out.result = 1;
+                note       = "IP 配置已接收，需下电重启生效";
             }
             break;
         }

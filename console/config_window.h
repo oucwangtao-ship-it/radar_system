@@ -11,13 +11,15 @@ class QTabWidget;
 class QVBoxLayout;
 
 namespace radar::cfg {
+class LiveLink;
 class ConfigWindow : public QWidget {
 public:
-    ConfigWindow();
+    explicit ConfigWindow(LiveLink* live = nullptr);
     ~ConfigWindow() override;
 
 private:
     ConsoleService service_;
+    LiveLink* live_ = nullptr;
     StatusExample sample_ = StatusExample::standby;
     QLabel *link_, *endpoint_, *status_, *feedback_, *count_;
     QComboBox *task_, *scenario_, *group_, *level_;

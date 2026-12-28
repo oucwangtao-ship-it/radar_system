@@ -54,6 +54,7 @@ public:
     float radarAlt() const { return alt_; }
     int targetCount() const { return static_cast<int>(targets_.size()); }
     uint16_t trackedBatch() const { return trackedBatch_; }
+    const proto::IpConfigPayload& ipConfig() const { return ipConfig_; }
 
 private:
     struct Target {
@@ -98,6 +99,7 @@ private:
     uint16_t silenceStart_ = 0;           // [0,36000]，单位 0.01 度，0/0 表示无静默区
     uint16_t silenceEnd_   = 0;
     uint16_t trackedBatch_ = 0;           // 0x1005 指定的被跟踪批号，0 表示未指定
+    proto::IpConfigPayload ipConfig_{};   // 0x2081 接收的 IP 配置（内存态，不下发真实网卡）
     qint64   elapsedMs_    = 0;
 };
 

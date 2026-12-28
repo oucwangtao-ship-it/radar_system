@@ -23,6 +23,8 @@ public:
     void stopped(int code);
     bool logOk() const { return log_.good(); }
     static HistoryResult history(const HistoryQuery& query = {}) { return readHistory(query); }
+    // 真链路事件写入同一份 session 日志，便于全链路按时间戳追溯（AC-06）
+    void logLive(std::string_view message) { record("session", {0, std::string(message)}); }
 
     Feedback setPosition(const PositionConfig::Fields& fields, bool save = false);
     Feedback loadPosition();

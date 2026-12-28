@@ -1,4 +1,5 @@
 #include "config_window.h"
+#include "live_link.h"
 #include <QApplication>
 #include <QComboBox>
 #include <QDateTime>
@@ -20,8 +21,8 @@ QLabel* title(const QString& value) {
 }
 }
 
-ConfigWindow::ConfigWindow() {
-    setWindowTitle("雷达配置端 · 离线仿真");
+ConfigWindow::ConfigWindow(LiveLink* live) : live_(live) {
+    setWindowTitle(live_ ? "雷达配置端 · 真链路 UDP" : "雷达配置端 · 离线仿真");
     setObjectName("configWindow");
 #ifdef Q_OS_WIN
     setFont(QFont("Microsoft YaHei UI"));
@@ -63,10 +64,25 @@ ConfigWindow::ConfigWindow() {
 
     service_.started();
     resize(1020, 730);
-    notify("仅使用本地样例，不连接设备。点击“模拟连接”后可演示任务反馈。");
+    if (live_) {
+        live_->setCallback([this](const LiveEvent& ev) {
+            const QString line = QString("live kind=%1 seq=%2 retries=%3 elapsed=%4ms %5")
+                .arg(static_cast<int>(ev.kind)).arg(ev.seq).arg(ev.retries)
+                .arg(ev.elapsedMs).arg(ev.detail);
+            service_.logLive(line.toStdString());
+            const bool ok = ev.kind == LiveEvent::Kind::success ||
+                            ev.kind == LiveEvent::Kind::connected ||
+                            ev.kind == LiveEvent::Kind::sent;
+            notify(line, !ok);
+        });
+        notify("真链路 UDP 已就绪。选择任务后点“下发命令”，按 1 s × 3 次同 seq 重发并等 0xF000。");
+    } else {
+        notify("仅使用本地样例，不连接设备。点击“模拟连接”后可演示任务反馈。");
+    }
 }
 
 ConfigWindow::~ConfigWindow() {
+    if (live_) live_->stop();
     if (service_.state() != VirtualSession::State::disconnected) service_.disconnect();
     service_.stopped(service_.logOk() ? 0 : 4);
 }
@@ -76,7 +92,7 @@ void ConfigWindow::buildSession(QVBoxLayout* root) {
     auto heading = title("雷达配置端");
     heading->setStyleSheet("font-size:22px;font-weight:600;");
     bar->addWidget(heading);
-    auto badge = new QLabel("离线仿真");
+    auto badge = new QLabel(live_ ? "真链路 UDP" : "离线仿真");
     badge->setStyleSheet("background:#daebf8;color:#175885;padding:3px 8px;border-radius:4px;");
     bar->addWidget(badge);
     bar->addStretch();
@@ -104,12 +120,17 @@ void ConfigWindow::buildSession(QVBoxLayout* root) {
     scenario_->addItem("超时", "timeout");
     scenario_->addItem("拒绝", "reject");
     scenario_->addItem("中途断开", "disconnect");
-    play_ = new QPushButton("运行演示");
+    play_ = new QPushButton(live_ ? "下发命令" : "运行演示");
     play_->setObjectName("play");
     row->addWidget(task_);
     row->addSpacing(8);
-    row->addWidget(new QLabel("模拟结果"));
+    auto scenarioLabel = new QLabel("模拟结果");
+    row->addWidget(scenarioLabel);
     row->addWidget(scenario_);
+    if (live_) {
+        scenarioLabel->hide();
+        scenario_->hide();
+    }
     row->addWidget(play_);
     row->addStretch();
     root->addLayout(row);
@@ -123,6 +144,22 @@ void ConfigWindow::buildSession(QVBoxLayout* root) {
 }
 
 void ConfigWindow::toggleLink() {
+    if (live_) {
+        if (live_->active()) {
+            live_->stop();
+            notify("已断开真 UDP 链路。");
+        } else {
+            const auto& net = service_.network();
+            bool portOk = false;
+            const quint16 port = text(net[3]).toUShort(&portOk);
+            if (!portOk || !live_->bind(0) || !live_->setTarget(text(net[0]), port)) {
+                notify("真链路目标无效，请检查网络页 IP 与端口。", true);
+                return;
+            }
+            notify(QString("已连接真链路 UDP：%1").arg(live_->targetText()));
+        }
+        return;
+    }
     if (service_.state() == VirtualSession::State::disconnected) {
         service_.connect();
         sample_ = StatusExample::standby;
@@ -135,6 +172,17 @@ void ConfigWindow::toggleLink() {
 }
 
 void ConfigWindow::play() {
+    if (live_) {
+        using MsgId = proto::MsgId;
+        const int idx = task_->currentIndex();
+        const uint16_t ids[] = {MsgId::MSG_CMD_STANDBY, MsgId::MSG_CMD_SEARCH,
+                                MsgId::MSG_CMD_TRACK, MsgId::MSG_CMD_DEPLOY,
+                                MsgId::MSG_CMD_DEPLOY};
+        const uint8_t tasks[] = {1, 1, 1, 1, 0};
+        const bool ok = live_->sendSimpleCommand(ids[idx], tasks[idx]);
+        if (!ok) notify("真链路未就绪，请先连接雷达。", true);
+        return;
+    }
     const auto events = service_.simulate(scenario_->currentData().toString().toStdString());
     if (events.empty()) return notify("无法识别演示场景。", true);
     const auto& last = events.back();
@@ -152,6 +200,16 @@ void ConfigWindow::play() {
 }
 
 void ConfigWindow::refreshStatus() {
+    if (live_) {
+        const bool online = live_->active();
+        endpoint_->setText("雷达地址   " + live_->targetText());
+        link_->setText(online ? "● 已连接" : "● 未连接");
+        link_->setStyleSheet(online ? "color:#087553;" : "color:#61758a;");
+        toggle_->setText(online ? "断开连接" : "连接雷达");
+        play_->setEnabled(true);
+        status_->setText("真链路 UDP   下发命令后等待 0xF000 应答   超时按协议 1 s × 3 次同 seq 重发");
+        return;
+    }
     const auto view = service_.status(sample_);
     const bool online = view.radar.has_value();
     const auto& network = service_.network();
@@ -263,9 +321,25 @@ void ConfigWindow::notify(QString message, bool error) {
 }
 
 int runWindow(int argc, char** argv) {
+    QStringList raw;
+    for (int i = 1; i < argc; ++i) raw << QString::fromLocal8Bit(argv[i]);
     QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
     QApplication app(argc, argv);
-    ConfigWindow window;
+    LiveLink* live = nullptr;
+    for (int i = 0; i + 1 < raw.size(); ++i) {
+        if (raw[i] != "--remote") continue;
+        const QString target = raw[++i];
+        const int colon = target.lastIndexOf(':');
+        bool ok = false;
+        const quint16 port = colon > 0 ? target.mid(colon + 1).toUShort(&ok) : 0;
+        if (!ok || port == 0) continue;
+        live = new LiveLink(&app);
+        if (!live->bind(0) || !live->setTarget(target.left(colon), port)) {
+            delete live;
+            live = nullptr;
+        }
+    }
+    ConfigWindow window(live);
     window.show();
     return app.exec();
 }

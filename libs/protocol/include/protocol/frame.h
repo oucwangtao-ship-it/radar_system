@@ -30,6 +30,8 @@ enum MsgId : uint16_t {
     MSG_CMD_DEPLOY    = 0x1008,  // 雷达展开/撤收任务
     MSG_POS_CFG       = 0x2011,  // 雷达位置配置
     MSG_POS_FB        = 0x2012,  // 雷达位置反馈
+    MSG_IP_CFG        = 0x2081,  // 雷达 IP 批量/指定模式配置
+    MSG_IP_FB         = 0x2082,  // 雷达 IP 反馈（重复定义，CR-004 待教师确认，暂不实现）
     MSG_SILENCE_CFG   = 0x2091,  // 静默区配置
     MSG_SILENCE_FB    = 0x2092,  // 静默区反馈
     MSG_TRACK         = 0x3001,  // 航迹报文（发现即上报）
