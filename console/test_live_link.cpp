@@ -32,7 +32,7 @@ struct Harness {
     bool ackEnabled = true;
 
     Harness() {
-        radar.bind(QHostAddress::LocalHost, 0);
+        radar.bind(QHostAddress(QHostAddress::LocalHost), quint16(0));
         QObject::connect(&radar, &QIODevice::readyRead, &radar, [this] {
             while (radar.hasPendingDatagrams()) {
                 QByteArray d;
