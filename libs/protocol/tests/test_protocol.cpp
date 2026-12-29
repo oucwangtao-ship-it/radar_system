@@ -38,15 +38,16 @@ using namespace radar::proto;
 static int g_fail = 0;
 static int g_pass = 0;
 
-#define CHECK(cond)                                                       \
-    do {                                                                  \
-        if (cond) {                                                       \
-            ++g_pass;                                                     \
-        } else {                                                          \
-            ++g_fail;                                                     \
-            std::printf("  [FAIL] %s:%d  %s\n", __FILE__, __LINE__, #cond); \
-        }                                                                 \
-    } while (0)
+// 用函数调用代替宏内 if：sizeof 等常量条件直接传给函数，不触发 MSVC /W4 的 C4127
+static void checkImpl(bool cond, const char* file, int line, const char* text) {
+    if (cond) {
+        ++g_pass;
+    } else {
+        ++g_fail;
+        std::printf("  [FAIL] %s:%d  %s\n", file, line, text);
+    }
+}
+#define CHECK(cond) checkImpl(static_cast<bool>(cond), __FILE__, __LINE__, #cond)
 
 static void section(const char* name) { std::printf("\n== %s ==\n", name); }
 

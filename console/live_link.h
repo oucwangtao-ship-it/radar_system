@@ -41,11 +41,18 @@ public:
     bool bind(quint16 localPort = 0);
     bool setTarget(const QString& host, quint16 port);
     bool active() const { return active_; }
+    // 套接字绑定就绪（连接态），与 active_（命令在途等待 0xF000）区分
+    bool isBound() const { return bound_; }
+    void close();
     QString targetText() const;
     uint8_t currentSeq() const { return seq_; }
 
     bool sendCommand(uint16_t msgId, const QByteArray& payload, int seq = -1);
     bool sendSimpleCommand(uint16_t msgId, uint8_t taskType = 1, int seq = -1);
+    // 0x1005 跟踪命令：41 B TrackCmdPayload（整包 75 B），0 表示忽略该参数
+    bool sendTrackCommand(uint8_t taskType, uint32_t batchNo,
+                          float distance, float azimuth, float elevation,
+                          float course, float speed, int seq = -1);
     bool sendIpConfig(uint8_t mode, uint8_t dspId, const QString& ip,
                       const QString& mask, const QString& gateway, quint16 port,
                       int seq = -1);

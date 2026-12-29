@@ -60,7 +60,13 @@ int main(int argc, char* argv[]) {
     QMainWindow win;
     win.setWindowTitle(QStringLiteral("iEye 反无人机系统 — 真态势联调（radar_sim → 威胁排序 → 打击控制台）"));
     win.setMinimumSize(920, 560);
+    auto* backendPtr = backend.get();
     auto* widget = new radar::ui::StrikeWidget(std::move(backend), parser.value(logOpt), &win);
+    // 后端 move 给界面后，必须把真态势/链路信号接到界面；否则界面停留在初始化时的 0 目标
+    QObject::connect(backendPtr, &radar::sim::LiveStrikeBackend::targetsUpdated,
+                     widget, &radar::ui::StrikeWidget::setTargets);
+    QObject::connect(backendPtr, &radar::sim::LiveStrikeBackend::radarOnlineChanged,
+                     widget, &radar::ui::StrikeWidget::setRadarOnline);
     win.setCentralWidget(widget);
     win.resize(1200, 740);
     win.show();

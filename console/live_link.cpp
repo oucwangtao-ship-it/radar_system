@@ -92,6 +92,22 @@ bool LiveLink::sendSimpleCommand(uint16_t msgId, uint8_t taskType, int seq) {
     return sendCommand(msgId, QByteArray(reinterpret_cast<const char*>(&p), sizeof(p)), seq);
 }
 
+bool LiveLink::sendTrackCommand(uint8_t taskType, uint32_t batchNo,
+                                float distance, float azimuth, float elevation,
+                                float course, float speed, int seq) {
+    // Issue #18：sim 对 0x1005 严格校验 41 B TrackCmdPayload，不能复用 17 B CommandPayload
+    proto::TrackCmdPayload p{};
+    p.task_type = taskType;
+    p.batch_no  = batchNo;
+    p.distance  = distance;
+    p.azimuth   = azimuth;
+    p.elevation = elevation;
+    p.course    = course;
+    p.speed     = speed;
+    return sendCommand(proto::MSG_CMD_TRACK,
+                       QByteArray(reinterpret_cast<const char*>(&p), sizeof(p)), seq);
+}
+
 bool LiveLink::sendIpConfig(uint8_t mode, uint8_t dspId, const QString& ip,
                             const QString& mask, const QString& gateway, quint16 port,
                             int seq) {
@@ -160,6 +176,12 @@ void LiveLink::onTimeout() {
 void LiveLink::stop() {
     timer_.stop();
     active_ = false;
+}
+
+void LiveLink::close() {
+    stop();
+    socket_.close();
+    bound_ = false;
 }
 
 }  // namespace radar::cfg

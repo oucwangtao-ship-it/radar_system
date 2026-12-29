@@ -143,6 +143,8 @@ int runRemote(int argc, char** argv) {
     QString command;
     QString ip = "192.0.2.10", mask = "255.255.255.0", gateway = "192.0.2.1";
     int task = 1, seq = -1, intervalMs = 1000, retries = 3, ipMode = 0, dspId = 0, ipPort = 6280;
+    uint32_t batchNo = 0;
+    float distance = 0, azimuth = 0, elevation = 0, course = 0, speed = 0;
     for (int i = 0; i + 1 < raw.size(); i += 2) {
         const QString key = raw[i];
         const QString val = raw[i + 1];
@@ -153,6 +155,12 @@ int runRemote(int argc, char** argv) {
         else if (key == "--seq") seq = val.toInt(&ok);
         else if (key == "--interval-ms") intervalMs = val.toInt(&ok);
         else if (key == "--retries") retries = val.toInt(&ok);
+        else if (key == "--batch") { batchNo = val.toUInt(&ok); }
+        else if (key == "--distance") distance = val.toFloat(&ok);
+        else if (key == "--azimuth") azimuth = val.toFloat(&ok);
+        else if (key == "--elevation") elevation = val.toFloat(&ok);
+        else if (key == "--course") course = val.toFloat(&ok);
+        else if (key == "--speed") speed = val.toFloat(&ok);
         else if (key == "--ip-mode") ipMode = val.toInt(&ok);
         else if (key == "--dsp") dspId = val.toInt(&ok);
         else if (key == "--ip") ip = val;
@@ -202,7 +210,10 @@ int runRemote(int argc, char** argv) {
     using radar::proto::MsgId;
     if (command == "search")       sent = link.sendSimpleCommand(MsgId::MSG_CMD_SEARCH, 1, seq);
     else if (command == "standby") sent = link.sendSimpleCommand(MsgId::MSG_CMD_STANDBY, 1, seq);
-    else if (command == "track")   sent = link.sendSimpleCommand(MsgId::MSG_CMD_TRACK, 1, seq);
+    else if (command == "track") {
+        sent = link.sendTrackCommand(static_cast<uint8_t>(task), batchNo,
+                                     distance, azimuth, elevation, course, speed, seq);
+    }
     else if (command == "deploy")  sent = link.sendSimpleCommand(MsgId::MSG_CMD_DEPLOY, 1, seq);
     else if (command == "undeploy")sent = link.sendSimpleCommand(MsgId::MSG_CMD_DEPLOY, 0, seq);
     else if (command == "ip") {
@@ -222,12 +233,17 @@ int runRemote(int argc, char** argv) {
 
 int main(int argc, char** argv) {
     const std::string_view option = argc > 1 ? argv[1] : "";
+#ifdef RADAR_CFG_GUI
+    // Issue #19：允许 --gui --remote HOST:PORT（或 --remote HOST:PORT --gui）打开真链路窗口
+    bool wantGui = (option == "--gui");
+    for (int i = 2; !wantGui && i < argc; ++i) {
+        if (std::string_view(argv[i]) == "--gui") wantGui = true;
+    }
+    if (wantGui || argc == 1) return runWindow(argc, argv);
+    if (option == "--help") std::cout << "  radar_cfg [--gui] [--remote HOST:PORT]  Open window (offline or live)\n";
+#endif
 #ifdef RADAR_CFG_LIVE
     if (option == "--remote") return runRemote(argc, argv);
-#endif
-#ifdef RADAR_CFG_GUI
-    if (argc == 1 || (argc == 2 && option == "--gui")) return runWindow(argc, argv);
-    if (option == "--help") std::cout << "  radar_cfg [--gui]  Open offline window\n";
 #endif
     if (argc == 1 || option == "--help") {
         std::cout << usage << simulationUsage << historyUsage;

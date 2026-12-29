@@ -65,6 +65,7 @@ struct Harness {
         });
         link.setRetryParams(60, 3);
         check(link.bind(0), "LiveLink bind");
+        check(link.isBound() && !link.active(), "bound idle state");
         check(link.setTarget("127.0.0.1", radar.localPort()), "LiveLink setTarget");
     }
     void run(int timeoutMs) {
@@ -146,6 +147,38 @@ int main(int argc, char** argv) {
         }
         check(!h.events.empty() && h.events.back().kind == LiveEvent::Kind::success,
               "0x2081 success event");
+    }
+
+    // 5) 0x1005 跟踪命令：整包 75 B / 41 B TrackCmdPayload，与 sim 统一口径（Issue #18）
+    {
+        Harness h;
+        h.ackResult = 1;
+        check(h.link.sendTrackCommand(1, 1005, 12000.0f, 45.0f, 0.0f, 90.0f, 60.0f, 11),
+              "send 0x1005");
+        h.run(1000);
+        check(h.received.size() == 1, "one 0x1005 frame");
+        if (!h.received.empty()) {
+            PacketView v;
+            check(decode(reinterpret_cast<const uint8_t*>(h.received[0].constData()),
+                         static_cast<std::size_t>(h.received[0].size()), v), "decode 0x1005");
+            check(v.head.msg_id == MSG_CMD_TRACK && v.head.seq == 11 &&
+                  v.payload_len == sizeof(TrackCmdPayload) &&
+                  h.received[0].size() == 75, "0x1005 length 75 B");
+            TrackCmdPayload p{};
+            check(asPayload(v, p), "asPayload TrackCmdPayload");
+            check(p.task_type == 1 && p.batch_no == 1005 &&
+                  p.distance == 12000.0f && p.azimuth == 45.0f &&
+                  p.course == 90.0f && p.speed == 60.0f, "0x1005 fields");
+        }
+        check(!h.events.empty() && h.events.back().kind == LiveEvent::Kind::success,
+              "0x1005 success event");
+    }
+
+    // 6) 断开后 isBound 归零（Issue #19）
+    {
+        Harness h;
+        h.link.close();
+        check(!h.link.isBound(), "close clears bound state");
     }
 
     std::printf("live_link unit: %s (failed=%d)\n", g_fail == 0 ? "PASS" : "FAIL", g_fail);
