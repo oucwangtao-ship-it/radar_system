@@ -42,7 +42,7 @@
 |---|---|---|
 | Visual Studio | 2019 或 2022 | 只要装 "使用 C++ 的桌面开发" |
 | CMake | ≥ 3.20 | VS 2022 自带，不必单独装 |
-| Qt | ≥ 5.12 | 勾 MSVC 64-bit 套件（如 `msvc2017_64`），**别勾 MinGW**；仅显示程序需要 |
+| Qt | ≥ 5.15 | 勾 MSVC 64-bit 套件（含 Core / Network / Widgets），**别勾 MinGW**；仅跑协议门禁时传 `-DRADAR_WITH_APPS=OFF` 不依赖 Qt |
 | Git | 任意 | 版本管理 |
 
 > 各人安装路径不同，文档不写死；CMake 能找到 Qt 即可。
@@ -80,7 +80,7 @@ cmake --build build --config Debug
 > VS 多配置生成器的可执行文件比单配置生成器**多一层 `Debug\`**：
 > 是 `build\libs\protocol\Debug\test_protocol.exe`，不是 `build\libs\protocol\test_protocol.exe`。
 
-看到 `通过 43 项，失败 0 项` 才算环境通了。
+看到 `通过 65 项，失败 0 项`（以及全量 `ctest` 17/17 通过）才算环境通了。
 
 ---
 
@@ -88,9 +88,9 @@ cmake --build build --config Debug
 
 ```
 radar_system/
-├── CMakeLists.txt              根：只做全局设置和 add_subdirectory
+├── CMakeLists.txt              根：全局设置、IEYE_A_CROSS_CHECK 与 add_subdirectory
 ├── libs/
-│   └── protocol/               ★ 三端共用的协议库
+│   └── protocol/               ★ 三端共用的协议库（65 项自测）
 │       ├── include/protocol/
 │       │   ├── frame.h         帧头 + 报文 ID + 编译期断言
 │       │   ├── checksum.h      和校验 / CRC16
@@ -99,10 +99,12 @@ radar_system/
 │       ├── src/
 │       └── tests/
 │           └── test_protocol.cpp
-└── apps/
-    ├── radar_sim/              仿真器（第 5 步）
-    ├── radar_cfg/              配置端（第 6 步）
-    └── radar_display/          显示端（第 7 步）
+├── ieye_a/                     成员 A 独立协议库与重发通道（已接入根构建与 CI）
+├── sim/                        雷达仿真器 + 威胁排序 + radar_strike_live（第 5 步）
+├── console/                    指挥配置端 radar_cfg（第 6 步）
+├── display/                    指挥显示端 radar_display（第 7 步）
+├── ui/strike/                  任务 7 目标打击控制台（第 8 步）
+└── tools/probe.py              Python 独立协议探针
 ```
 
 三条设计原则，后面每一步都靠它们兜底：
@@ -448,11 +450,11 @@ for (auto& t : sortedTracks)
 
 | 步骤 | 状态 | 产物 |
 |---|---|---|
-| 1 环境 | ✅ 已验证 | VS2022/CMake/Qt 已跑通（版本按各人安装） |
-| 2 骨架 | ✅ | `radar_system/` |
-| 3 协议内核 | ✅ 43 项测试全过 | `libs/protocol/` |
-| 4 UDP 收发 | ⬜ 下一步 | — |
-| 5 仿真器 | ⬜ | — |
-| 6 配置端 | ⬜ | — |
-| 7 显示端 | ⬜ | — |
-| 8 高级任务 | ⬜ | — |
+| 1 环境 | ✅ 已验证 | VS2019/2022 + CMake ≥ 3.20 + Qt 5.15 已跑通（双作业 CI 就绪） |
+| 2 骨架 | ✅ | `radar_system/`（`libs/protocol`、`ieye_a`、`sim`、`console`、`display`、`ui/strike`） |
+| 3 协议内核 | ✅ 65 项测试全过 + `ieye_a` 336 断言 | `libs/protocol/`、`ieye_a/`（含 `IEYE_A_CROSS_CHECK`） |
+| 4 UDP 收发 | ✅ 已实测 10,201 包零丢包 | `sim/`、`console/live_link`、`display/net`、`tools/probe.py` |
+| 5 仿真器 | ✅ 全功能闭环 | `sim/`（`radar_sim.exe`，50/10 Hz `0x3002` + 12 批 `0x3001` + 静默区/位置/IP） |
+| 6 配置端 | ✅ Qt/CLI + 真 UDP 链路 | `console/`（`radar_cfg.exe` + 9 组 `ctest` + 17 步 `demo.cmake`） |
+| 7 显示端 | ✅ 31 fps 稳态 PPI | `display/`（`radar_display.exe` + `HANDOFF.md` + `PERF.md` + 2 组单测） |
+| 8 高级任务 | ✅ 代码与单测全过 | `sim/threat_ranking`、`sim/radar_strike_live`、`ui/strike/`（23 项逻辑单测） |
