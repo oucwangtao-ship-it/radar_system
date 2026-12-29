@@ -113,6 +113,8 @@ void ConfigWindow::buildSession(QVBoxLayout* root) {
     task_ = new QComboBox;
     task_->setObjectName("task");
     task_->addItems({"待机", "搜索", "跟踪", "展开（待机）", "撤收", "故障样例"});
+    // 真链路下“故障样例”仅是离线演示项，隐藏以免越界下发（Issue #19）
+    if (live_) task_->removeItem(5);
     scenario_ = new QComboBox;
     scenario_->setObjectName("scenario");
     scenario_->addItem("正常成功", "success");
@@ -145,8 +147,8 @@ void ConfigWindow::buildSession(QVBoxLayout* root) {
 
 void ConfigWindow::toggleLink() {
     if (live_) {
-        if (live_->active()) {
-            live_->stop();
+        if (live_->isBound()) {
+            live_->close();
             notify("已断开真 UDP 链路。");
         } else {
             const auto& net = service_.network();
@@ -179,7 +181,14 @@ void ConfigWindow::play() {
                                 MsgId::MSG_CMD_TRACK, MsgId::MSG_CMD_DEPLOY,
                                 MsgId::MSG_CMD_DEPLOY};
         const uint8_t tasks[] = {1, 1, 1, 1, 0};
-        const bool ok = live_->sendSimpleCommand(ids[idx], tasks[idx]);
+        if (idx < 0 || idx >= 5) {
+            notify("真链路任务项无效。", true);
+            return;
+        }
+        // Issue #18：0x1005 必须走 41 B TrackCmdPayload（整包 75 B）
+        const bool ok = (idx == 2)
+            ? live_->sendTrackCommand(1, 0, 0, 0, 0, 0, 0)
+            : live_->sendSimpleCommand(ids[idx], tasks[idx]);
         if (!ok) notify("真链路未就绪，请先连接雷达。", true);
         return;
     }
@@ -201,7 +210,7 @@ void ConfigWindow::play() {
 
 void ConfigWindow::refreshStatus() {
     if (live_) {
-        const bool online = live_->active();
+        const bool online = live_->isBound();
         endpoint_->setText("雷达地址   " + live_->targetText());
         link_->setText(online ? "● 已连接" : "● 未连接");
         link_->setStyleSheet(online ? "color:#087553;" : "color:#61758a;");

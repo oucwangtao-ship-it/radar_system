@@ -73,6 +73,11 @@ int main(int argc, char* argv[]) {
                                          "主动上报目的端口，默认 0x1889（6281）",
                                          "dest-port",
                                          QString::number(kDefaultDestPort));
+    // Issue #20：显示端与真态势打击端同时在线时，把同一份 0x3001/0x3002 再发一路
+    const QCommandLineOption destPort2Opt({"o2", "dest-port2"},
+                                          "第二上报目的端口（可选，默认关闭）",
+                                          "dest-port2",
+                                          QString());
     const QCommandLineOption statusHzOpt({"r", "status-hz"},
                                          "0x3002 状态报文频率，50 或 10 Hz，默认 50",
                                          "hz",
@@ -85,6 +90,7 @@ int main(int argc, char* argv[]) {
     parser.addOption(addrOpt);
     parser.addOption(destAddrOpt);
     parser.addOption(destPortOpt);
+    parser.addOption(destPort2Opt);
     parser.addOption(statusHzOpt);
     parser.addOption(targetsOpt);
     parser.process(app);
@@ -99,18 +105,25 @@ int main(int argc, char* argv[]) {
     }
     bool destPortOk = false;
     const quint16 destPort = parser.value(destPortOpt).toUShort(&destPortOk, 0);
+    bool destPort2Ok = true;
+    quint16 destPort2 = 0;
+    if (parser.isSet(destPort2Opt)) {
+        destPort2 = parser.value(destPort2Opt).toUShort(&destPort2Ok, 0);
+    }
     bool hzOk = false;
     const int statusHz = parser.value(statusHzOpt).toInt(&hzOk);
     bool targetsOk = false;
     const int targets = parser.value(targetsOpt).toInt(&targetsOk);
-    if (!destPortOk || !hzOk || (statusHz != 50 && statusHz != 10) ||
+    if (!destPortOk || !destPort2Ok || !hzOk || (statusHz != 50 && statusHz != 10) ||
         !targetsOk || targets < 1 || targets > 64) {
-        qCritical().noquote() << "参数不合法：-o 需为端口，-r 只能是 50 或 10，-n 范围 1~64";
+        qCritical().noquote() << "参数不合法：-o/--dest-port2 需为端口，-r 只能是 50 或 10，-n 范围 1~64";
         radar::log::shutdown();
         return 2;
     }
     const QHostAddress addr(parser.value(addrOpt));
     const QHostAddress destAddr(parser.value(destAddrOpt));
+    QList<quint16> destPorts{destPort};
+    if (destPort2 != 0 && destPort2 != destPort) destPorts << destPort2;
 
     QUdpSocket sock;
     if (!sock.bind(addr, port)) {
@@ -119,12 +132,14 @@ int main(int argc, char* argv[]) {
         radar::log::shutdown();
         return 1;
     }
+    QStringList destPortText;
+    for (quint16 p : destPorts) destPortText << QString::number(p);
     qInfo().noquote() << QString("radar_sim 启动｜监听 %1:%2（0x%3）｜上报至 %4:%5｜状态 %6Hz｜目标 %7 批")
                              .arg(addr.toString())
                              .arg(sock.localPort())
                              .arg(QString::number(sock.localPort(), 16).toUpper())
                              .arg(destAddr.toString())
-                             .arg(destPort)
+                             .arg(destPortText.join("/"))
                              .arg(statusHz)
                              .arg(targets);
 
@@ -139,14 +154,16 @@ int main(int argc, char* argv[]) {
 
     // 所有字节编码都走 libs/protocol::encodeMsg，main.cpp 不碰报文级 memcpy
     auto sendMsg = [&](uint16_t msgId, const auto& payload,
-                       const QHostAddress& to, quint16 toPort) {
+                       const QHostAddress& to, const QList<quint16>& toPorts) {
         uint8_t buf[256];
         const std::size_t n = radar::proto::encodeMsg(
             msgId, payload, txSeq, ++txCounter, buf, sizeof(buf));
         if (n > 0) {
             txSeq = static_cast<uint8_t>(txSeq + 1);
-            sock.writeDatagram(reinterpret_cast<const char*>(buf),
-                               static_cast<qint64>(n), to, toPort);
+            for (quint16 toPort : toPorts) {
+                sock.writeDatagram(reinterpret_cast<const char*>(buf),
+                                   static_cast<qint64>(n), to, toPort);
+            }
         }
         return n;
     };
@@ -156,13 +173,13 @@ int main(int argc, char* argv[]) {
             radar::proto::SilenceZonePayload p{};
             p.start_001deg = sim.silenceStart();
             p.end_001deg   = sim.silenceEnd();
-            sendMsg(id, p, peer, peerPort);
+            sendMsg(id, p, peer, QList<quint16>{peerPort});
         } else if (id == radar::proto::MSG_POS_FB) {
             radar::proto::PositionPayload p{};
             p.lon = sim.radarLon();
             p.lat = sim.radarLat();
             p.alt = sim.radarAlt();
-            sendMsg(id, p, peer, peerPort);
+            sendMsg(id, p, peer, QList<quint16>{peerPort});
         }
     };
 
@@ -242,7 +259,7 @@ int main(int argc, char* argv[]) {
     QObject::connect(&statusTimer, &QTimer::timeout, [&] {
         radar::proto::StatusPayload st{};
         sim.fillStatus(st);
-        if (sendMsg(radar::proto::MSG_STATUS, st, destAddr, destPort) > 0) {
+        if (sendMsg(radar::proto::MSG_STATUS, st, destAddr, destPorts) > 0) {
             ++statusSent;
         }
     });
@@ -255,7 +272,7 @@ int main(int argc, char* argv[]) {
     QObject::connect(&trackTimer, &QTimer::timeout, [&] {
         sim.step(kTrackStepMs);
         for (const auto& tr : sim.tracks()) {
-            if (sendMsg(radar::proto::MSG_TRACK, tr, destAddr, destPort) > 0) {
+            if (sendMsg(radar::proto::MSG_TRACK, tr, destAddr, destPorts) > 0) {
                 ++trackSent;
             }
         }
