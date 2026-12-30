@@ -255,6 +255,9 @@ void WorkbenchWindow::buildUi() {
     strikeLay->addWidget(strikeWidget_);
     tabs_->addTab(strikeTab, QStringLiteral("打击指挥"));
 
+    // 左侧正式 PPI 已覆盖态势显示，隐藏打击页内置占位小 PPI，避免重复
+    strikeWidget_->setEmbeddedPpiVisible(false);
+
     connect(strikeBackend_, &radar::sim::LiveStrikeBackend::targetsUpdated,
             strikeWidget_, &radar::ui::StrikeWidget::setTargets);
     connect(strikeBackend_, &radar::sim::LiveStrikeBackend::radarOnlineChanged,
@@ -635,6 +638,10 @@ void WorkbenchWindow::onTrackSelected(uint16_t trackId) {
     if (row >= 0) {
         table_->selectRow(row);
         table_->scrollTo(model_->index(row, 0), QAbstractItemView::PositionAtCenter);
+    }
+    // 大 PPI / 威胁列表选中与打击页目标详情联动
+    if (strikeWidget_ != nullptr) {
+        strikeWidget_->selectTrack(trackId);
     }
 }
 

@@ -107,6 +107,15 @@ void StrikeWidget::setTargets(const std::vector<ThreatScoredTarget>& targets) {
     refreshAll();
 }
 
+void StrikeWidget::setEmbeddedPpiVisible(bool visible) {
+    if (ppiPane_ != nullptr) ppiPane_->setVisible(visible);
+    if (ppi_widget_ != nullptr) ppi_widget_->setVisible(visible);
+}
+
+void StrikeWidget::selectTrack(uint16_t trackId) {
+    onPpiTargetClicked(trackId);
+}
+
 void StrikeWidget::setRadarOnline(bool online) {
     if (radar_online_ == online) return;
     radar_online_ = online;
@@ -244,6 +253,7 @@ QWidget* StrikeWidget::buildTopStatusBar() {
 QWidget* StrikeWidget::buildPpiPane() {
     auto* frame = new QFrame(this);
     frame->setObjectName(QStringLiteral("PaneFrame"));
+    ppiPane_ = frame;
     auto* lay = new QVBoxLayout(frame);
     lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(0);
