@@ -35,7 +35,7 @@ StrikeConfirmDialog::StrikeConfirmDialog(const std::vector<ConfirmEntry>& entrie
     title->setObjectName(QStringLiteral("ConfirmTitle"));
 
     auto* subtitle = new QLabel(
-        QStringLiteral("打击模式：模拟下发。确认后将校验目标在线状态与链路状态，并同步写入 strike_audit.log 审计日志。"),
+        QStringLiteral("打击模式：模拟下发。确认后将校验目标在线状态与链路状态，并同步记录操作审计。"),
         banner);
     subtitle->setObjectName(QStringLiteral("MutedLabel"));
     subtitle->setWordWrap(true);

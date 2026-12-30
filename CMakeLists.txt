@@ -35,4 +35,6 @@ if (RADAR_WITH_APPS)
     add_subdirectory(display)
     # D 的配置端：radar_cfg，本地参数校验、虚拟会话与日志查询
     add_subdirectory(console)
+    # 一体化综合工作台：单窗口融合显示/配置/打击，向用户隐藏内部通信
+    add_subdirectory(workbench)
 endif()
