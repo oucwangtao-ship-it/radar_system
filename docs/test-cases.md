@@ -1,6 +1,6 @@
 # 测试用例与执行记录
 
-> 版本：v1.0（2026-12-29） 负责人：E
+> 版本：v1.1（2026-12-30） 负责人：E
 > 协议版本：iEye 系列雷达与指挥中心通信协议 V1.00.07（统一口径：`0x1005` 75 B / `0x3001` 142 B / `0x3002` 200 B / `0x2081` 164 B）
 > 状态标记：✅ 通过 / ❌ 失败 / 🟡 阶段已验 / ⏸ 阻塞或待测。
 > 历史记录只追加不覆盖；失败/阻塞用例保留历史，修复后追加复测结论。
@@ -15,7 +15,7 @@
 | 协议自测判定 | 退出码 0；输出末尾 `通过 65 项，失败 0 项`、`协议内核自测：全部通过`；全量 `ctest` `100% tests passed, 0 tests failed out of 17` |
 | 仿真器探针命令 | 启动 `radar_sim.exe` 后，另开终端运行 `python tools\probe.py cmd <msg_id> ...` 或 `python tools\probe.py listen --seconds 10` |
 | 证据规范 | 输出原文与日志/截图留存个人证据区（不提交仓库），本文与报告按相对文件名引用并贴输出原文末尾 |
-| 当前核对版本 | `05d0331`（`origin/main` 含 PR #9–#17 全量合入：协议统一 + `sim/` + `display/` + `console/` + `ui/strike/` + 双作业 CI） |
+| 当前核对版本 | `c10cd36`（`origin/main` 含 PR #9–#28 全量合入：协议统一 + `sim/` + `display/` + `console/` + `ui/strike/` + `workbench/` + 双作业 CI） |
 
 ## 2. 用例总览
 
@@ -150,7 +150,7 @@
 | GAP-003 | `checksum_mode` 非法值（如 3）行为未在 `test_protocol.cpp` 单独断言 | 低 | 明确策略并补测 | ⏸ 观察 |
 | GAP-004 | `seq` 0–255 回绕在 `test_protocol.cpp` 未测（已在 10201 包 E2E 连续流中实测 39 轮回绕全单调） | 已实测覆盖 | 留档 | ✅ E2E 已验 |
 | GAP-005 | `0x1005` 已单列 12 项往返，`0x1003`/`0x1008` 共用 `CommandPayload` 且经 E2E 全覆盖 | 低 | 留档 | ✅ E2E 已验 |
-| OBS-001 | `libs/protocol/tests/test_protocol.cpp` 的 `CHECK(sizeof(...))` 仍有 MSVC C4127 常量条件告警 | 告警噪声 | 后续改 `static_assert` 或 `if constexpr` | 观察 |
+| OBS-001 | `libs/protocol/tests/test_protocol.cpp` 的 `CHECK(sizeof(...))` 曾触发 MSVC `/W4` C4127 常量条件告警 | 告警噪声 | PR #24（`0d71073`）将 `CHECK` 改为函数调用，2026-12-30 复测全工程零编译告警 | ✅ 已修复关闭 |
 
 ---
 
@@ -211,6 +211,7 @@
 | 2026-12-26 | `591f17a`（PR #4 合入 `ieye_a/`） | `ieye_a` 编解码（307）+ 重发（29） | `cmake -S ieye_a -B <构建目录> -A x64` → Debug 构建 → `ctest -V` | `ieyea_protocol_unit` 307/307、`ieyea_retry_unit` 29/29，`ctest` 2/2 Passed；发现双库分叉 `DEF-005`/`DEF-006` | `ctest_verbose.log` |
 | 2026-12-27 | `e13f6bc`（任务 7 `ui/strike/`） | `ui/strike` 逻辑单测（23）+ `TC-UI-007` Mock | `cmake -S ui/strike -B build/strike -A x64` → Debug 构建 → `ctest -V` | `通过 23 项，失败 0 项` / `ctest` 1/1 Passed；实机验证确认弹窗焦点与 `strike_audit.log` | `test_strike_logic.log` |
 | 2026-12-29 | `05d0331`（`origin/main` PR #9–#17 全量合入） | **全工程 17 组 `ctest` + 65 项协议自测 + 全链路 E2E/NFR 基准 + `console/demo.cmake` 17 步** | `cmake -S . -B build -A x64 -DRADAR_WITH_APPS=ON` → Debug 构建 → `ctest --test-dir build -C Debug --output-on-failure` → `test_protocol.exe` → 自动化 E2E/NFR 基准脚本 → `cmake -DAPP=... -P console/demo.cmake` | `ctest` **`100% tests passed, 0 tests failed out of 17`**（7.58 s）；`test_protocol.exe` **`通过 65 项，失败 0 项`**；`TC-E2E-001`–`014` 全过（`TC-E2E-006` 复测关单 `DEF-002`）；`10201` 包零丢包、50.02/10.10 Hz 精确、500 包 RTT 均值 0.089 ms、60 s 内存零增长、`Offline demo passed: 17 checks` | `verify.log`、`e2e_nfr_summary.log`、`metrics.json`、`radar_sim.log`、`console_demo.log`（个人证据区留存） |
+| 2026-12-30 | `c10cd36`（`origin/main` PR #23–#28 全量合入，含 `workbench/` 单窗口工作台与单 PPI 联动） | **全工程零告警编译（含 `radar_workbench.exe`）+ 65 项协议自测 + 全量 17 组 `ctest` + `radar_workbench.exe` 启动冒烟** | `cmake -S . -B build -A x64 -DRADAR_WITH_APPS=ON` → `cmake --build build --config Debug --parallel` → `test_protocol.exe` → `ctest --test-dir build -C Debug --output-on-failure` | 0 错误 0 警告（`OBS-001` C4127 已清零）；`test_protocol.exe` **`通过 65 项，失败 0 项`** / `协议内核自测：全部通过`；`ctest` **`100% tests passed, 0 tests failed out of 17`**（6.53 s）；`radar_workbench.exe` 主窗口拉起与退出均正常；`DEF-007` 已关闭 | `verify.log`（2026-12-30，个人证据区留存） |
 
 环境：按 `README.md` 要求（Windows / MSVC 2019 或 2022 / CMake ≥ 3.20 / Qt 5.15+）。
 
@@ -226,4 +227,4 @@
 | DEF-004 | A / E | `docs/step-by-step.md` vs `CMakeLists.txt` | 教程仍沿用旧规划目录名 `apps/radar_*`，与实际顶层 `sim/`、`console/`、`display/` 不一致 | 2026-12-29 同步更新 `docs/step-by-step.md` 目录树与进度表 | ✅ 已对齐关闭 |
 | DEF-005 | A / B | `libs/protocol/` vs `ieye_a/` | 双协议库在 `0x1005`（51 B vs 75 B）、`0x3001`（121 B vs 142 B）等口径分叉 | PR #12（`4332231`）与 PR #17 已彻底统一为 75 B / 142 B / 200 B / 164 B，并在 `test_protocol.cpp` 启用 `IEYE_A_CROSS_CHECK` 编译期 16 项 `static_assert` 锁死布局 | ✅ 已统一并验证关闭 |
 | DEF-006 | A | `ieye_a/`、根 `CMakeLists.txt`、CI | `ieye_a/` 未接根 CMake/CI，`peekMsgId()` 魔数仅校首尾 2 字节 | PR #10（`d18dbb4`）与 PR #12 已补齐 4 字节魔数校验并将 `ieye_a/` 接入根 CMake 与双作业 CI | ✅ 已修复并验证关闭 |
-| DEF-007 | C / E | `run_demo.bat`（第 8、12 行） | 新增的一键演示脚本硬编码了个人本机 Qt 与 Python 绝对路径，不符合共享仓库无个人路径规范 | 建议改为读取环境变量 / 自动探测 `PATH` 中的 Qt 与 Python（或由参数传入），同步在 `docs/demo-script.md` 说明通用启动方式 | ⏸ 待清理（不影响核心编译/测试） |
+| DEF-007 | C / B / E | `run_demo.bat` | 早期一键演示脚本硬编码了个人本机 Qt 与 Python 绝对路径，不符合共享仓库无个人路径规范 | PR #24（`0d71073`）已清除个人绝对路径、改为纯 ASCII，自动探测 `QT_BIN`/`QT_ROOT_DIR`/`PATH` 并升级为四端双路一键启动；2026-12-30 复核关闭 | ✅ 已修复并验证关闭 |
