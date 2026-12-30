@@ -1,6 +1,6 @@
 # 测试用例与执行记录
 
-> 版本：v1.1（2026-12-30） 负责人：E
+> 版本：v1.2（2026-12-30） 负责人：E
 > 协议版本：iEye 系列雷达与指挥中心通信协议 V1.00.07（统一口径：`0x1005` 75 B / `0x3001` 142 B / `0x3002` 200 B / `0x2081` 164 B）
 > 状态标记：✅ 通过 / ❌ 失败 / 🟡 阶段已验 / ⏸ 阻塞或待测。
 > 历史记录只追加不覆盖；失败/阻塞用例保留历史，修复后追加复测结论。
@@ -15,7 +15,7 @@
 | 协议自测判定 | 退出码 0；输出末尾 `通过 65 项，失败 0 项`、`协议内核自测：全部通过`；全量 `ctest` `100% tests passed, 0 tests failed out of 17` |
 | 仿真器探针命令 | 启动 `radar_sim.exe` 后，另开终端运行 `python tools\probe.py cmd <msg_id> ...` 或 `python tools\probe.py listen --seconds 10` |
 | 证据规范 | 输出原文与日志/截图留存个人证据区（不提交仓库），本文与报告按相对文件名引用并贴输出原文末尾 |
-| 当前核对版本 | `c10cd36`（`origin/main` 含 PR #9–#28 全量合入：协议统一 + `sim/` + `display/` + `console/` + `ui/strike/` + `workbench/` + 双作业 CI） |
+| 当前核对版本 | `d1c1d88`（`origin/main` 含 PR #1–#30 全量合入：协议统一 + `sim/` + `display/` + `console/` + `ui/strike/` + `workbench/` + 双作业 CI + PR #30 打击 UI 修复） |
 
 ## 2. 用例总览
 
@@ -212,6 +212,7 @@
 | 2026-12-27 | `e13f6bc`（任务 7 `ui/strike/`） | `ui/strike` 逻辑单测（23）+ `TC-UI-007` Mock | `cmake -S ui/strike -B build/strike -A x64` → Debug 构建 → `ctest -V` | `通过 23 项，失败 0 项` / `ctest` 1/1 Passed；实机验证确认弹窗焦点与 `strike_audit.log` | `test_strike_logic.log` |
 | 2026-12-29 | `05d0331`（`origin/main` PR #9–#17 全量合入） | **全工程 17 组 `ctest` + 65 项协议自测 + 全链路 E2E/NFR 基准 + `console/demo.cmake` 17 步** | `cmake -S . -B build -A x64 -DRADAR_WITH_APPS=ON` → Debug 构建 → `ctest --test-dir build -C Debug --output-on-failure` → `test_protocol.exe` → 自动化 E2E/NFR 基准脚本 → `cmake -DAPP=... -P console/demo.cmake` | `ctest` **`100% tests passed, 0 tests failed out of 17`**（7.58 s）；`test_protocol.exe` **`通过 65 项，失败 0 项`**；`TC-E2E-001`–`014` 全过（`TC-E2E-006` 复测关单 `DEF-002`）；`10201` 包零丢包、50.02/10.10 Hz 精确、500 包 RTT 均值 0.089 ms、60 s 内存零增长、`Offline demo passed: 17 checks` | `verify.log`、`e2e_nfr_summary.log`、`metrics.json`、`radar_sim.log`、`console_demo.log`（个人证据区留存） |
 | 2026-12-30 | `c10cd36`（`origin/main` PR #23–#28 全量合入，含 `workbench/` 单窗口工作台与单 PPI 联动） | **全工程零告警编译（含 `radar_workbench.exe`）+ 65 项协议自测 + 全量 17 组 `ctest` + `radar_workbench.exe` 启动冒烟** | `cmake -S . -B build -A x64 -DRADAR_WITH_APPS=ON` → `cmake --build build --config Debug --parallel` → `test_protocol.exe` → `ctest --test-dir build -C Debug --output-on-failure` | 0 错误 0 警告（`OBS-001` C4127 已清零）；`test_protocol.exe` **`通过 65 项，失败 0 项`** / `协议内核自测：全部通过`；`ctest` **`100% tests passed, 0 tests failed out of 17`**（6.53 s）；`radar_workbench.exe` 主窗口拉起与退出均正常；`DEF-007` 已关闭 | `verify.log`（2026-12-30，个人证据区留存） |
+| 2026-12-30 | `d1c1d88`（`origin/main` PR #29–#30 合入，含 `ui/strike/` 9 类 UI/闪烁修复） | **全工程零告警编译 + `test_strike_logic`（23 项）+ 65 项协议自测 + 全量 17 组 `ctest` + 双窗口启动冒烟** | `cmake --build build --config Debug --parallel` → `test_strike_logic.exe` → `test_protocol.exe` → `ctest --test-dir build -C Debug --output-on-failure` | 0 错误 0 警告；`test_strike_logic.exe` **`通过 23 项，失败 0 项`**；`test_protocol.exe` **`通过 65 项，失败 0 项`**；`ctest` **`100% tests passed, 0 tests failed out of 17`**（7.63 s）；`radar_workbench.exe` 与 `radar_strike_ui.exe` 无异常启动退出 | 终端复测日志（2026-12-30，PR #30 验证） |
 
 环境：按 `README.md` 要求（Windows / MSVC 2019 或 2022 / CMake ≥ 3.20 / Qt 5.15+）。
 

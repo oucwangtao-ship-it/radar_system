@@ -1,6 +1,6 @@
 # 反无人机雷达仿真—配置—显示系统 项目报告
 
-> 版本：v1.1（2026-12-30，基于 `origin/main` 基线 `c10cd36`，含 PR #9–#28 全量合入）
+> 版本：v1.2（2026-12-30，基于 `origin/main` 基线 `d1c1d88`，含 PR #1–#30 全量合入）
 > 评分口径：成果演示 50（功能 20 / 指标 15 / 效果 10 / 设计 5）+ 项目文档 40（文档 20 / 编码 10 / 日志 10）+ 出勤 10。
 > 写作原则：每节先结论后证据；所有数字可追溯至真实命令、用例编号或验收表，未满时长或未定阈值项如实标注。
 > 主笔：E；协作：A（协议/构建/CI）、B（仿真/威胁排序/真态势联调）、C（显示）、D（配置/真链路）。
@@ -9,11 +9,11 @@
 
 ## 0. 摘要
 
-**总结论**：本项目围绕 iEye 系列雷达与指挥中心通信协议（V1.00.07），完成了**统一共享协议库 + 仿真/配置/显示/打击四端可执行程序 + 单窗口一体化综合工作台（`radar_workbench`）+ 威胁排序/打击分组/打击界面三项反无人机高级任务**。截至 2026-12-30（代码基线 `c10cd36`），全工程在 Windows + MSVC + CMake + Qt 5.15 环境下**零错误零告警**构建通过，**全量 `ctest` 17 组测试 100% 通过（0 失败，6.53 s）**：
+**总结论**：本项目围绕 iEye 系列雷达与指挥中心通信协议（V1.00.07），完成了**统一共享协议库 + 仿真/配置/显示/打击四端可执行程序 + 单窗口一体化综合工作台（`radar_workbench`）+ 威胁排序/打击分组/打击界面三项反无人机高级任务**。截至 2026-12-30（代码基线 `d1c1d88`），全工程在 Windows + MSVC + CMake + Qt 5.15 环境下**零错误零告警**构建通过，**全量 `ctest` 17 组测试 100% 通过（0 失败）**：
 
 - **协议单一真源与跨库锁死**：PR #10/#12/#17/#24 完成 `libs/protocol/` 与 `ieye_a/` 的二进制口径统一（`0x1005` 75 B、`0x3001` 142 B、`0x3002` 200 B、`0x2081` 164 B），通过 `IEYE_A_CROSS_CHECK` 在编译期以 16 项 `static_assert` 锁死两套实现布局，并消除 `test_protocol.cpp` 的 MSVC `C4127` 告警；`test_protocol` **65/65 通过**，`ieye_a` 336 断言全过，且已接入双作业 GitHub Actions CI。
 - **四端解耦 + 一体化综合工作台双形态交付**：`radar_sim` 实现完整状态机、三元组 3 秒去重（关闭 `DEF-002`）、`0x3002`（50 Hz/10 Hz）与 `0x3001`（12 批）双路主动上报（`--dest-port2`）、静默区/位置/IP 配置、威胁排序 V0.1 与真态势打击入口 `radar_strike_live`；`radar_display` 实现 31 fps 稳态 PPI 显示与航迹老化；`radar_cfg` 实现深色 Qt 窗口（`--gui --remote`）/CLI/参数回读/断链告警/JSON 配置导入导出/真 UDP 链路与 17 步离线验证；`ui/strike` 实现防误操作打击控制台、共享样式 `strike_style.h` 与审计落盘；PR #25/#26/#28 进一步合入 `workbench/` 单窗口一体化综合工作台（`radar_workbench.exe`），融合显示/配置/打击、隐藏内部通信字样并由左侧正式 PPI 直接联动打击页；`run_demo.bat` 同步升级为纯 ASCII 四端一键启动脚本（关闭 `DEF-007`）。
-- **量化指标实测**：连续 60 秒实收 **10,201 包零丢包、零乱序、零非法包**；`0x3002` 实测 **50.02 Hz / 10.10 Hz** 双档精准；500 包本地 UDP 指令 RTT 均值 **0.089 ms**（P95 0.158 ms）；显示端单帧渲染 **6.36 ms**、延迟 `age_ms` 均值 **29.7 ms**；60 秒高频运行内存零增长（30 分钟长跑与四端同屏答辩录屏安排在 12/30 预答辩前收口）。
+- **量化指标实测**：连续 60 秒实收 **10,201 包零丢包、零乱序、零非法包**；`0x3002` 实测 **50.02 Hz / 10.10 Hz** 双档精准；500 包本地 UDP 指令 RTT 均值 **0.089 ms**（P95 0.158 ms）；显示端单帧渲染 **6.36 ms**、延迟 `age_ms` 均值 **29.7 ms**；60 秒高频运行内存零增长（30 分钟长跑与终版答辩录屏安排在汇报前收口）。
 
 ---
 
@@ -131,7 +131,7 @@ flowchart TB
 
 | 文件 / 目标 | 核心实现 |
 |---|---|
-| `ui/strike/{strike_types.h,strike_style.h,mock_strike_backend.*,audit_logger.*,strike_confirm_dialog.*,radar_ppi_widget.*,strike_widget.*}` | `strike_logic` + `strike_ui_lib` + `radar_strike_ui.exe`：按 `docs/strike-ui-spec.md` 实现三栏联动、共享深色样式 `strike_style.h`、四维可解释威胁进度条、容量约束贪心自动分组与超容拦截、二次确认弹窗（默认焦点锁定"取消"）、断链/丢目标拦截及 `strike_audit.log` 双写实时落盘；支持隐藏内嵌小 PPI（`setEmbeddedPpiVisible(false)`）以供综合工作台复用，并已被 `radar_strike_live.exe` 与 `radar_workbench.exe` 直接链接 |
+| `ui/strike/{strike_types.h,strike_style.h,mock_strike_backend.*,audit_logger.*,strike_confirm_dialog.*,radar_ppi_widget.*,strike_widget.*}` | `strike_logic` + `strike_ui_lib` + `radar_strike_ui.exe`：按 `docs/strike-ui-spec.md` 实现三栏联动、共享深色样式 `strike_style.h`、四维可解释威胁进度条、容量约束贪心自动分组与超容拦截、二次确认弹窗（默认焦点锁定"取消"、已去除 `?` 问号图标并统一等宽按钮）、断链/丢目标拦截、高频刷新防滚动闪烁及 `strike_audit.log` 双写实时落盘；支持隐藏内嵌小 PPI（`setEmbeddedPpiVisible(false)`）以供综合工作台复用，并已被 `radar_strike_live.exe` 与 `radar_workbench.exe` 直接链接（PR #30 完成 9 类 UI/交互缺陷清零） |
 
 ### 3.6 一体化综合工作台与四端脚本（`workbench/`、`run_demo.bat`）
 
@@ -145,11 +145,11 @@ flowchart TB
 ## 4. 测试
 
 **结论**：全工程自动化与系统级测试全面通过，**0 失败、0 编译告警**：
-1. **全量 `ctest`（2026-12-30 复测，基线 `c10cd36`）**：**17/17 组全部通过（6.53 s）**，全工程（含 `radar_workbench.exe`）MSVC `/W4` 零告警编译通过；涵盖 `protocol`（65 断言）、`ieyea_protocol_unit`（307 断言）、`ieyea_retry_unit`（29 断言）、`strike_logic_unit`（23 断言）、`track_command_unit`、`threat_ranking_unit`、`display_geometry`、`display_track_store` 及 `cfg_*` 9 组配置端测试（含真 Qt 窗口 `cfg_window` 与真 UDP `cfg_live`）。
+1. **全量 `ctest`（2026-12-30 复测，基线 `d1c1d88`）**：**17/17 组全部通过**，全工程（含 `radar_workbench.exe` 与 PR #30 `ui/strike/` 修复）MSVC `/W4` 零告警编译通过；涵盖 `protocol`（65 断言）、`ieyea_protocol_unit`（307 断言）、`ieyea_retry_unit`（29 断言）、`strike_logic_unit`（23 断言）、`track_command_unit`、`threat_ranking_unit`、`display_geometry`、`display_track_store` 及 `cfg_*` 9 组配置端测试（含真 Qt 窗口 `cfg_window` 与真 UDP `cfg_live`）。
 2. **端到端系统用例（`TC-E2E-001`–`014`）**：**14/14 全部通过**，其中此前 12/23 实测失败并暴露 `DEF-002` 的 `TC-E2E-006` 已在 PR #11 修复后复测通过正式关单；静默区 0°–180° 过滤（0 条漏报）、位置回读与 `0x3001` 坐标同步、`0x2081` 164 B 批量 IP 配置及 `console/demo.cmake` 17 步均实测通过。
 3. **缺陷闭环**：评审与测试阶段登记的全部 7 项缺陷（`DEF-001`–`DEF-007`，含 PR #24 修复的 `run_demo.bat` 路径规范问题）以及 `OBS-001`（`test_protocol.cpp` `C4127` 告警）均已验证关闭。
 
-完整 91 条用例（65 项协议 + 26 项集成/界面/非功能）及历史执行记录见 `docs/test-cases.md`（v1.1）。
+完整 91 条用例（65 项协议 + 26 项集成/界面/非功能）及历史执行记录见 `docs/test-cases.md`（v1.2）。
 
 ---
 
@@ -163,7 +163,7 @@ flowchart TB
 | AC-04 | 单包延迟 | `TC-NFR-002` | 阈值待教师书面确认 | 500 包本地 UDP 指令 RTT（miss=0）：**min 0.049 ms / mean 0.089 ms / P95 0.158 ms / max 0.926 ms**；显示端 `age_ms`：**均值 29.7 ms / P95 52.0 ms / 最大 59.0 ms** | **阶段已测（阈值待定）** |
 | AC-05 | 长时间运行内存稳定 | `TC-NFR-003` | 30 分钟无持续增长与崩溃 | 60 秒高频（170 pkt/s）7 点采样：`WorkingSet = 17,416–17,440 KB`（起 17,436 → 终 17,416），`Private = 2,512–2,552 KB`（起 2,552 → 终 2,512），无增长；**30 分钟长跑待答辩前补齐** | **阶段已测（60 s 平稳，30 min 待补）** |
 | AC-06 | 日志完整性 | `TC-NFR-004`、`TC-E2E-007` | 启停/迁移/非法包/配置/打击全可追溯 | `radar_sim.log`、`radar_cfg.log`（`demo.cmake` 17/17）、`strike_audit.log` 三端均实测落盘，字段含时间戳/级别/序号/状态/结果 | **通过** |
-| AC-07 | 高级功能闭环 | `TC-UI-005`–`007` | 威胁排序 + 分组 + 打击界面闭环 | 威胁排序 V0.1、容量分组、`radar_display` 威胁展示与 `radar_strike_live` 真态势打击入口全部编译通过且单测全过；**待 12/30 四端实屏彩排录屏** | **阶段已测（代码/单测全过，待录屏）** |
+| AC-07 | 高级功能闭环 | `TC-UI-005`–`007` | 威胁排序 + 分组 + 打击界面闭环 | 威胁排序 V0.1、容量分组、`radar_display` 威胁展示、`radar_strike_live` 与 `radar_workbench` 全部编译通过且单测全过（PR #30 修复 `ui/strike/` 9 类交互缺陷）；**待汇报前完成终版实屏彩排录屏** | **阶段已测（代码/单测全过，待录屏）** |
 
 > 显示端渲染专项实测（`display/PERF.md`，69 秒 12 批 170 pkt/s）：帧率恒定 **31.0 fps**，单帧渲染 **6.36 ms**（仅占 33 ms 预算 19%），较初版 215 ms 优化 **34 倍**。
 
@@ -183,20 +183,21 @@ flowchart TB
 
 ---
 
-## 7. 总结与改进
+## 7. 总结与项目经验复盘
 
-### 7.1 已验证有效的工程实践
+### 7.1 已验证有效的工程实践与核心经验
 
-1. **契约先行 + 编译期跨库断言**：通过 `pack(1)`、`static_assert`、两套黄金报文及 `IEYE_A_CROSS_CHECK`，在编译期彻底消除双协议分叉，五人多分支合入 `main` 后零协议错位。
-2. **测试驱动排雷与缺陷闭环**：E 侧早期 E2E 自动化测试精准复现了 `DEF-002`（跨 `msg_id` 误去重）与 `DEF-005`（双协议分叉），推动 PR #11/#12 迅速根治并通过回归关单。
-3. **无头核心库 + 双作业 CI**：将核心业务逻辑与 Qt Widgets 解耦，使 17 组测试 7.58 秒内完成全量回归，大幅降低冲刺期集成风险。
-4. **性能瓶颈数据驱动优化**：显示端通过 `--stats` 量化定位 `QConicalGradient` 瓶颈，5 步迭代把单帧耗时从 215 ms 降至 6.36 ms。
+1. **契约先行 + 编译期跨库断言**：通过 `pack(1)`、`static_assert`、两套黄金报文及 `IEYE_A_CROSS_CHECK`，在编译期彻底消除双协议分叉（`DEF-005`），五人多分支合入 `main` 后零协议错位。**经验教训**：多成员并行开发时切忌出现两份独立手写的结构体副本；哪怕出于教学实验需要并行实现，也必须尽快用编译期跨库断言将其锁死为单一契约。
+2. **测试前移与缺陷闭环**：E 侧早期 E2E 自动化测试精准复现了 `DEF-002`（跨 `msg_id` 误去重），PR 评审阶段拦截了 `DEF-005`（双协议分叉）与 `DEF-007`（脚本个人路径硬编码），推动 PR #11/#12/#24 迅速根治。**经验教训**：把自动化脚本和评审清单前移到 S2/S3，比冲刺期肉眼联调排错效率高出一个数量级。
+3. **无头核心库 + 双作业 CI**：将核心业务逻辑与 Qt Widgets 解耦，使 17 组测试 7 秒级完成全量回归，同时在 CI 中统一锁定 Qt 5.15.2 基线（`CR-006`），大幅降低冲刺期合并翻车风险。
+4. **性能与高频 UI 的数据驱动优化**：显示端通过 `--stats` 量化定位 `QConicalGradient` 瓶颈，5 步迭代将单帧耗时从 215 ms 降至 6.36 ms（34 倍提速）；打击端在 PR #30 中通过“表格原地更新 + 卡片状态指纹比对”根治了 200 ms 高频态势刷新导致的滚动条闪烁。**经验教训**：高频实时系统绝不能在定时器里盲目清空重建 UI 控件，必须做节流与增量更新。
+5. **产品形态双轨思维**：在保持四端独立进程协议解耦（便于抓包、排错、单测）的同时，增设单窗口一体化综合工作台（`radar_workbench`）面向操作员隐藏底层报文/端口细节，既保住了工程清晰度，又显著提升了答辩展示体验。
 
-### 7.2 后续改进与答辩前收口项
+### 7.2 后续改进与汇报前收口项
 
-- **30 分钟长时稳定性压测（AC-05）**：已完成 60 秒 10,201 包高频零增长验证，将在答辩前补齐 30 分钟连续联调内存截图。
+- **30 分钟长时稳定性压测（AC-05）**：已完成 60 秒 10,201 包高频零增长验证，将在汇报前补齐 30 分钟连续联调内存采样曲线。
 - **延迟书面阈值确认（AC-04）**：已获得 0.089 ms 命令 RTT 与 29.7 ms 显示延迟上界，待向教师确认课程阈值后正式关单。
-- **答辩彩排与兜底录屏**：`DEF-007`（`run_demo.bat` 路径硬编码）与 `C4127` 告警均已在 PR #24 关闭，综合工作台 `radar_workbench.exe` 已完成启动冒烟；待完成 12/30 完整彩排与 3 段高清兜底录屏。
+- **跨角色巡检问题清零与终版演示录屏**：全项目深度巡检已定位工作台位置/静默区配置入口、`0x1003` `task_type` 字段对齐、配置端 `LiveLink` 真 UDP 位置/静默区收发与显示端刻度重叠等剩余细节；将在队友修复合入后开展终版复测、3 段高清兜底录屏、终版答辩 PPT 定稿与 ≥2/3 成员贡献度表决留痕。
 
 ---
 
@@ -215,13 +216,18 @@ flowchart TB
 | 7 | 杂波抑制报文残缺（缺帧头） | 不实现，留 TODO |
 | 8 | 校验方式同时出现和校验与 CRC16/MODBUS | 两种均实现，按帧头 `checksum_mode` 动态切换 |
 
-### 附录 B：配套文档索引
+### 附录 B：配套文档索引（对齐课程结课交付清单）
 
-- 测试用例与执行记录：`docs/test-cases.md`（v1.1）
-- 验收记录：`docs/acceptance.md`（v1.1）
-- 演示脚本：`docs/demo-script.md`（v2.1）
-- 目标打击界面与交互规范：`docs/strike-ui-spec.md`
-- 需求与协议变更记录：`docs/change-log.md`（v1.1）
-- 用户使用与部署手册：`docs/user-manual.md`（v1.1）
+- 项目需求分析说明书：`docs/requirements.md`（v1.0）
+- 总体设计说明书（含任务 5/6 算法说明）：`docs/architecture.md`（v1.0）
+- 协议解读与全局数据字典：`docs/data-dictionary.md`（v1.0）
+- 项目开发日志与敏捷迭代记录：`docs/project-log.md`（v1.0）
+- 项目任务与分工表（含出勤/表决区）：`docs/team-division.md`（v2.1）
+- 测试用例与执行记录：`docs/test-cases.md`（v1.2）
+- 验收记录：`docs/acceptance.md`（v1.2）
+- 演示脚本：`docs/demo-script.md`（v2.2）
+- 目标打击界面与交互规范：`docs/strike-ui-spec.md`（v1.0）
+- 需求与协议变更记录：`docs/change-log.md`（v1.2）
+- 用户使用与部署手册：`docs/user-manual.md`（v1.2）
 - 分步开发教程：`docs/step-by-step.md`
-- 模块专项交接：`display/HANDOFF.md`、`display/PERF.md`、`console/HANDOFF.md`、`console/TEST_REPORT.md`
+- 模块专项交接：`display/HANDOFF.md`、`display/PERF.md`、`console/HANDOFF.md`、`console/DESIGN.md`、`console/DATA_DICTIONARY.md`、`console/TEST_REPORT.md`
