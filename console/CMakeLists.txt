@@ -34,10 +34,11 @@ target_link_libraries(radar_cfg PRIVATE cfg_core)
 # 主工程默认带窗口，独立测试可显式关闭 Qt。
 option(RADAR_CFG_GUI "构建配置端 Qt 窗口" ${RADAR_WITH_APPS})
 if(RADAR_CFG_GUI)
-    find_package(Qt5 5.15 REQUIRED COMPONENTS Widgets Network)
+    find_package(Qt5 5.15 REQUIRED COMPONENTS Widgets Network Svg)
     add_library(cfg_widgets config_window.cpp config_window.h parameter_panel.cpp dashboard.cpp dashboard.h
-        profile.cpp profile.h)
-    target_link_libraries(cfg_widgets PUBLIC cfg_core Qt5::Widgets Qt5::Network cfg_live)
+        profile.cpp profile.h simulation.cpp simulation.h simulation_graphs.h simulation_graphs.cpp lucide.inc
+        simulation_window.h simulation_window.cpp simulation_ui.h simulation_dashboard.cpp simulation_editor.cpp simulation_style.h LUCIDE-LICENSE.txt)
+    target_link_libraries(cfg_widgets PUBLIC cfg_core Qt5::Widgets Qt5::Network Qt5::Svg cfg_live)
     target_link_libraries(radar_cfg PRIVATE cfg_widgets)
     target_compile_definitions(radar_cfg PRIVATE RADAR_CFG_GUI)
 
@@ -45,13 +46,17 @@ if(RADAR_CFG_GUI)
     if(WIN32)
         add_custom_command(TARGET radar_cfg POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "$<TARGET_FILE:Qt5::Core>" "$<TARGET_FILE:Qt5::Gui>" "$<TARGET_FILE:Qt5::Widgets>" "$<TARGET_FILE:Qt5::Network>"
+                "$<TARGET_FILE:Qt5::Core>" "$<TARGET_FILE:Qt5::Gui>" "$<TARGET_FILE:Qt5::Widgets>" "$<TARGET_FILE:Qt5::Network>" "$<TARGET_FILE:Qt5::Svg>"
                 "$<TARGET_FILE_DIR:radar_cfg>"
             COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:radar_cfg>/platforms"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 "$<TARGET_FILE:Qt5::QWindowsIntegrationPlugin>"
                 "$<TARGET_FILE_DIR:radar_cfg>/platforms" VERBATIM)
     endif()
+    add_executable(test_simulation test_simulation.cpp)
+    target_link_libraries(test_simulation PRIVATE cfg_widgets)
+    add_dependencies(test_simulation radar_cfg)
+    add_test(NAME cfg_simulation COMMAND test_simulation)
     add_executable(test_window test_window.cpp)
     target_link_libraries(test_window PRIVATE cfg_widgets)
     add_dependencies(test_window radar_cfg)
@@ -69,6 +74,7 @@ if(RADAR_CFG_GUI)
     target_compile_definitions(radar_cfg PRIVATE RADAR_CFG_LIVE)
     add_executable(test_live_link test_live_link.cpp)
     target_link_libraries(test_live_link PRIVATE cfg_live)
+    add_dependencies(test_live_link radar_cfg)
     add_test(NAME cfg_live COMMAND test_live_link)
     set_tests_properties(cfg_live PROPERTIES TIMEOUT 20)
 endif()

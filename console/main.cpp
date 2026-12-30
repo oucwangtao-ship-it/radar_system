@@ -6,6 +6,8 @@
 #ifdef RADAR_CFG_LIVE
 #include <QCoreApplication>
 #include <QEventLoop>
+#include <QSet>
+#include <cmath>
 #include "live_link.h"
 #include "protocol/frame.h"
 #endif
@@ -145,9 +147,13 @@ int runRemote(int argc, char** argv) {
     int task = 1, seq = -1, intervalMs = 1000, retries = 3, ipMode = 0, dspId = 0, ipPort = 6280;
     uint32_t batchNo = 0;
     float distance = 0, azimuth = 0, elevation = 0, course = 0, speed = 0;
-    for (int i = 0; i + 1 < raw.size(); i += 2) {
+    if (raw.size() % 2 != 0) return 2;
+    QSet<QString> seen;
+    for (int i = 0; i < raw.size(); i += 2) {
         const QString key = raw[i];
         const QString val = raw[i + 1];
+        if (seen.contains(key) || val.isEmpty() || val.startsWith("--")) return 2;
+        seen.insert(key);
         bool ok = true;
         if (key == "--remote") target = val;
         else if (key == "--cmd") command = val;
@@ -166,16 +172,21 @@ int runRemote(int argc, char** argv) {
         else if (key == "--ip") ip = val;
         else if (key == "--mask") mask = val;
         else if (key == "--gateway") gateway = val;
-        else if (key == "--ip-port") ipPort = val.toInt(&ok);
+        else if (key == "--ip-port") ipPort = val.toUShort(&ok);
         else return 2;
         if (!ok) return 2;
     }
-    const int colon = target.lastIndexOf(':');
-    if (colon < 0 || command.isEmpty()) return 2;
-    bool portOk = false;
-    const quint16 port = static_cast<quint16>(target.mid(colon + 1).toInt(&portOk));
-    const QString host = target.left(colon);
-    if (!portOk || port == 0) return 2;
+    QHostAddress address;
+    quint16 port = 0;
+    if (!LiveLink::parseEndpoint(target, address, port) ||
+        !QStringList{"standby", "search", "track", "deploy", "undeploy", "ip"}.contains(command) ||
+        (seen.contains("--seq") && (seq < 0 || seq > 255)) || ipPort == 0 ||
+        task < 0 || task > 255 || dspId < 0 || dspId > 255 || ipMode < 0 || ipMode > 255 ||
+        intervalMs <= 0 || retries < 0 || !std::isfinite(distance) || !std::isfinite(azimuth) ||
+        !std::isfinite(elevation) || !std::isfinite(course) || !std::isfinite(speed)) {
+        std::cerr << "Invalid --remote IPv4:port, command or option value\n";
+        return 2;
+    }
 
     ConsoleService service("remote", ConsoleService::Mode::udp);
     if (!service.logOk()) {
@@ -185,7 +196,7 @@ int runRemote(int argc, char** argv) {
     service.started();
     radar::cfg::LiveLink link;
     link.setRetryParams(intervalMs, retries);
-    if (!link.bind(0) || !link.setTarget(host, port)) {
+    if (!link.bindTarget(target)) {
         service.stopped(4);
         return 4;
     }
@@ -199,9 +210,9 @@ int runRemote(int argc, char** argv) {
         service.logLive(line.toStdString(), ev.logCode());
         std::cout << line.toStdString() << '\n';
         using K = radar::cfg::LiveEvent::Kind;
-        if (ev.kind == K::success || ev.kind == K::rejected ||
+        if (ev.kind == K::success || ev.kind == K::received || ev.kind == K::rejected ||
             ev.kind == K::timeout || ev.kind == K::error) {
-            code = (ev.kind == K::success) ? 0 : 3;
+            code = (ev.kind == K::success || ev.kind == K::received) ? 0 : 3;
             loop.quit();
         }
     });
@@ -209,7 +220,7 @@ int runRemote(int argc, char** argv) {
     bool sent = false;
     using radar::proto::MsgId;
     if (command == "search")       sent = link.sendSimpleCommand(MsgId::MSG_CMD_SEARCH, 1, seq);
-    else if (command == "standby") sent = link.sendSimpleCommand(MsgId::MSG_CMD_STANDBY, 1, seq);
+    else if (command == "standby") sent = link.sendSimpleCommand(MsgId::MSG_CMD_STANDBY, 0, seq);
     else if (command == "track") {
         sent = link.sendTrackCommand(static_cast<uint8_t>(task), batchNo,
                                      distance, azimuth, elevation, course, speed, seq);
@@ -221,8 +232,8 @@ int runRemote(int argc, char** argv) {
                                  ip, mask, gateway, static_cast<quint16>(ipPort), seq);
     }
     if (!sent) {
-        service.stopped(2);
-        return 2;
+        service.stopped(code ? code : 2);
+        return code ? code : 2;
     }
     loop.exec();
     service.stopped(code);
@@ -239,11 +250,12 @@ int main(int argc, char** argv) {
     for (int i = 2; !wantGui && i < argc; ++i) {
         if (std::string_view(argv[i]) == "--gui") wantGui = true;
     }
-    if (wantGui || argc == 1) return runWindow(argc, argv);
-    if (option == "--help") std::cout << "  radar_cfg [--gui] [--remote HOST:PORT]  Open window (offline or live)\n";
+    if (wantGui || argc == 1 || option == "--classic") return runWindow(argc, argv);
+    if (option == "--help") std::cout << "  radar_cfg [--gui] [--classic | --remote IPv4:PORT]  Open window (offline or live)\n";
 #endif
 #ifdef RADAR_CFG_LIVE
-    if (option == "--remote") return runRemote(argc, argv);
+    for (int i = 1; i < argc; ++i)
+        if (std::string_view(argv[i]) == "--remote") return runRemote(argc, argv);
 #endif
     if (argc == 1 || option == "--help") {
         std::cout << usage << simulationUsage << historyUsage;

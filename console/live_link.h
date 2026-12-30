@@ -6,6 +6,7 @@
 // 字节编解码只调 libs/protocol，这里不写报文级 memcpy。
 // ---------------------------------------------------------------------------
 #include <QByteArray>
+#include <QElapsedTimer>
 #include <QHostAddress>
 #include <QObject>
 #include <QString>
@@ -20,7 +21,7 @@ namespace radar::cfg {
 
 struct LiveEvent {
     enum class Kind {
-        connected, disconnected, sent, retry, success, rejected, timeout, error
+        connected, disconnected, sent, retry, success, rejected, timeout, error, received
     };
     Kind    kind = Kind::error;
     uint8_t seq = 0;
@@ -44,6 +45,10 @@ public:
     int intervalMs() const { return intervalMs_; }
     int maxRetries() const { return maxRetries_; }
 
+    static bool parseEndpoint(const QString& text, QHostAddress& address, quint16& port);
+    bool bindTarget(const QString& endpoint);
+    QString targetHost() const { return targetHost_.toString(); }
+    quint16 targetPort() const { return targetPort_; }
     bool bind(quint16 localPort = 0);
     bool setTarget(const QString& host, quint16 port);
     bool active() const { return active_; }
@@ -71,7 +76,8 @@ private:
     void onReadyRead();
     void onTimeout();
     void emitEvent(LiveEvent::Kind kind, const QString& detail = {});
-    void transmit();
+    bool transmit();
+    bool openSocket(quint16 localPort, const QHostAddress& address, quint16 port);
 
     QUdpSocket socket_;
     QHostAddress targetHost_;
@@ -80,7 +86,7 @@ private:
     int intervalMs_ = 1000;
     int maxRetries_ = 3;
     int retries_ = 0;
-    int elapsedMs_ = 0;
+    QElapsedTimer elapsed_;
     uint8_t seq_ = 0;
     uint32_t counter_ = 1;
     uint16_t pendingMsgId_ = 0;

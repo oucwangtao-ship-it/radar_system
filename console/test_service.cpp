@@ -57,6 +57,10 @@ int main() {
     CHECK(mixed.entries[1].udp && mixed.entries[1].level == "WARN");
     CHECK(mixed.entries[2].udp && mixed.entries[2].level == "ERROR");
 
+    remote.logLive("single-line\r\nsecond part");
+    const auto clean = remote.history({"session", "single-line", 1});
+    CHECK(clean.entries.size() == 1 && clean.entries.front().message == "single-line  second part");
+
     // 模拟文件不可写，原配置仍能回读。
     std::filesystem::create_directories("blocked/radar_cfg.network.tmp");
     std::filesystem::current_path("blocked");

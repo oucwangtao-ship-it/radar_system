@@ -4,6 +4,8 @@
 #include <QCoreApplication>
 #include <QEventLoop>
 #include <QTimer>
+#include <QProcess>
+#include <QTemporaryDir>
 #include <QUdpSocket>
 #include <cstdio>
 #include <vector>
@@ -30,6 +32,9 @@ struct Harness {
     std::vector<QByteArray> received;
     int ackResult = 1;  // 1 成功 / -1 拒绝 / 999 不回包
     bool ackEnabled = true;
+    QUdpSocket other;
+    bool wrongSource = false;
+    int delayMs = 0;
 
     Harness() {
         radar.bind(QHostAddress(QHostAddress::LocalHost), quint16(0));
@@ -53,14 +58,22 @@ struct Harness {
                         reinterpret_cast<uint8_t*>(reply.data()), reply.size(),
                         CHECK_SUM, v.head.device_id);
                     reply.resize(static_cast<int>(n));
-                    radar.writeDatagram(reply, from, port);
+                    if (wrongSource) {
+                        other.writeDatagram(reply, from, port);
+                    } else if (delayMs) {
+                        QTimer::singleShot(delayMs, &radar, [this, reply, from, port] {
+                            radar.writeDatagram(reply, from, port);
+                        });
+                    } else {
+                        radar.writeDatagram(reply, from, port);
+                    }
                 }
             }
         });
         link.setCallback([this](const LiveEvent& ev) {
             events.push_back(ev);
             using K = LiveEvent::Kind;
-            if (ev.kind == K::success || ev.kind == K::rejected ||
+            if (ev.kind == K::success || ev.kind == K::received || ev.kind == K::rejected ||
                 ev.kind == K::timeout || ev.kind == K::error) loop.quit();
         });
         link.setRetryParams(60, 3);
@@ -179,6 +192,83 @@ int main(int argc, char** argv) {
         Harness h;
         h.link.close();
         check(!h.link.isBound(), "close clears bound state");
+    }
+
+    // #34：延迟的仅收到应答不等于执行成功，也不应判拒绝。
+    {
+        Harness h;
+        h.ackResult = 0;
+        h.delayMs = 30;
+        h.link.setRetryParams(500, 1);
+        check(h.link.sendSimpleCommand(MSG_CMD_STANDBY, 1, 12), "standby");
+        check(!h.link.sendSimpleCommand(MSG_CMD_SEARCH, 1, 13), "busy rejects next command");
+        check(!h.link.setTarget("127.0.0.1", 1) && h.link.currentSeq() == 12, "preserve pending target and seq");
+        h.run(1500);
+        check(h.events.back().kind == LiveEvent::Kind::received && !h.link.active(), "receipt only");
+        check(h.events.back().elapsedMs >= 10 && h.events.back().retries == 0, "measure first RTT");
+        check(h.received.size() == 1, "no extra send");
+        if (!h.received.empty()) {
+            PacketView v;
+            CommandPayload payload{};
+            const auto& bytes = h.received.front();
+            check(decode(reinterpret_cast<const uint8_t*>(bytes.constData()), bytes.size(), v) &&
+                  asPayload(v, payload) && payload.task_type == 0, "standby task_type=0");
+        }
+    }
+    {
+        Harness h;
+        h.wrongSource = true;
+        h.link.setRetryParams(50, 1);
+        check(h.link.sendSimpleCommand(MSG_CMD_STANDBY), "source check");
+        h.run(1000);
+        check(h.events.back().kind == LiveEvent::Kind::timeout, "ignore reply from other port");
+        const auto target = h.link.targetText();
+        check(!h.link.bindTarget("127.0.0.1:1") && h.link.targetText() == target, "failed rebind preserves target");
+        const auto before = h.events.size();
+        h.link.close();
+        h.link.close();
+        check(h.events.size() == before + 1 && h.events.back().kind == LiveEvent::Kind::disconnected,
+              "one disconnect event");
+        check(!h.link.sendSimpleCommand(MSG_CMD_STANDBY), "closed send fails");
+    }
+    // CLI 测试仅以本机临时端口为对端。
+    {
+        Harness h;
+        QTemporaryDir dir;
+        if (!dir.isValid()) return 1;
+        QProcess process;
+        process.setWorkingDirectory(dir.path());
+        process.setProgram(QCoreApplication::applicationDirPath() + "/radar_cfg"
+#ifdef Q_OS_WIN
+                           ".exe"
+#endif
+        );
+        const QString target = h.link.targetText();
+        const auto invalid = [&](QStringList args) {
+            process.setArguments(args);
+            process.start();
+            if (!process.waitForFinished(2000)) {
+                process.kill();
+                process.waitForFinished();
+                return false;
+            }
+            return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 2;
+        };
+        check(invalid({"--gui", "--remote"}), "GUI missing target");
+        check(invalid({"--gui", "--remote", "bad:123"}), "GUI malformed target");
+        check(invalid({"--gui", "--remote", target, "--remote", target}), "GUI duplicate target");
+        check(invalid({"--remote", target, "--cmd", "standby", "--seq"}), "CLI missing value");
+        check(invalid({"--remote", "127.0.0.1:65536", "--cmd", "standby"}), "port overflow");
+        check(invalid({"--remote", target, "--cmd", "ip", "--ip-port", "-1"}), "IP port underflow");
+        check(invalid({"--remote", target, "--cmd", "ip", "--ip-port", "65537"}), "IP port overflow");
+        check(invalid({"--remote", target, "--cmd", "standby", "--seq", "256"}), "seq overflow");
+        QObject::connect(&process, qOverload<int,QProcess::ExitStatus>(&QProcess::finished),
+                         &h.loop, &QEventLoop::quit);
+        process.setArguments({"--cmd", "standby", "--remote", target});
+        process.start();
+        h.run(3000);
+        check(process.state() == QProcess::NotRunning && process.exitCode() == 0 &&
+              h.received.size() == 1, "CLI option order and response");
     }
 
     std::printf("live_link unit: %s (failed=%d)\n", g_fail == 0 ? "PASS" : "FAIL", g_fail);

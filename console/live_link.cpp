@@ -1,7 +1,7 @@
 #include "live_link.h"
 
-#include <QDateTime>
-#include <cstring>
+#include <algorithm>
+#include <limits>
 
 #include "protocol/messages.h"
 
@@ -19,12 +19,44 @@ void LiveLink::setRetryParams(int intervalMs, int maxRetries) {
 }
 
 bool LiveLink::bind(quint16 localPort) {
-    stop();
+    return openSocket(localPort, targetHost_, targetPort_);
+}
+
+bool LiveLink::parseEndpoint(const QString& text, QHostAddress& address, quint16& port) {
+    const auto colon = text.indexOf(':');
+    if (colon <= 0) return false;
+    const auto host = text.left(colon);
+    const auto digits = text.mid(colon + 1);
+    const QHostAddress candidate(host);
+    bool ok = false;
+    const auto number = digits.toUShort(&ok);
+    if (!ok || !number || digits.trimmed() != digits || digits.startsWith('+') ||
+        candidate.protocol() != QAbstractSocket::IPv4Protocol || candidate.toString() != host ||
+        (candidate.toIPv4Address() >> 24) == 0 || (candidate.toIPv4Address() >> 24) >= 224)
+        return false;
+    address = candidate;
+    port = number;
+    return true;
+}
+
+bool LiveLink::bindTarget(const QString& endpoint) {
+    QHostAddress address;
+    quint16 port = 0;
+    return parseEndpoint(endpoint, address, port) && openSocket(0, address, port);
+}
+
+bool LiveLink::openSocket(quint16 localPort, const QHostAddress& address, quint16 port) {
+    if (bound_ || active_) return false;
     if (!socket_.bind(QHostAddress::AnyIPv4, localPort)) {
         bound_ = false;
         emitEvent(LiveEvent::Kind::error, "UDP 绑定失败：" + socket_.errorString());
         return false;
     }
+    // 绑定失败时保留上一次有效目标。
+    targetHost_ = address;
+    targetPort_ = port;
+    retries_ = 0;
+    elapsed_.invalidate();
     bound_ = true;
     emitEvent(LiveEvent::Kind::connected,
               QString("真链路就绪，本地端口 %1").arg(socket_.localPort()));
@@ -33,7 +65,7 @@ bool LiveLink::bind(quint16 localPort) {
 
 bool LiveLink::setTarget(const QString& host, quint16 port) {
     QHostAddress addr;
-    if (!addr.setAddress(host) || port == 0) return false;
+    if (active_ || !parseEndpoint(host + ":" + QString::number(port), addr, port)) return false;
     targetHost_ = addr;
     targetPort_ = port;
     return true;
@@ -45,22 +77,24 @@ QString LiveLink::targetText() const {
 
 void LiveLink::emitEvent(LiveEvent::Kind kind, const QString& detail) {
     if (!cb_) return;
-    cb_(LiveEvent{kind, seq_, retries_, elapsedMs_, detail});
+    const auto ms = elapsed_.isValid() ? elapsed_.elapsed() : 0;
+    cb_(LiveEvent{kind, seq_, retries_, static_cast<int>(std::min<qint64>(ms, std::numeric_limits<int>::max())), detail});
 }
 
-void LiveLink::transmit() {
+bool LiveLink::transmit() {
     const qint64 sent = socket_.writeDatagram(pendingFrame_, targetHost_, targetPort_);
     if (sent != pendingFrame_.size()) {
         stop();
         emitEvent(LiveEvent::Kind::error,
                   "UDP 发送失败：" + socket_.errorString());
-        return;
+        return false;
     }
     timer_.start(intervalMs_);
+    return true;
 }
 
 bool LiveLink::sendCommand(uint16_t msgId, const QByteArray& payload, int seq) {
-    if (targetPort_ == 0 || !bound_) return false;
+    if (active_ || targetPort_ == 0 || !bound_ || seq < -1 || seq > 255) return false;
     if (seq >= 0) seq_ = static_cast<uint8_t>(seq);
     else          seq_ = static_cast<uint8_t>(seq_ + 1);
 
@@ -76,19 +110,19 @@ bool LiveLink::sendCommand(uint16_t msgId, const QByteArray& payload, int seq) {
     pendingMsgId_ = msgId;
     pendingFrame_ = frame;
     retries_      = 0;
-    elapsedMs_    = 0;
-    active_       = true;
+    elapsed_.start();
+    active_ = true;
+    if (!transmit()) return false;
     emitEvent(LiveEvent::Kind::sent,
               QString("下发 0x%1（%2 B）到 %3，seq=%4")
                   .arg(msgId, 4, 16, QLatin1Char('0')).arg(n)
                   .arg(targetText()).arg(seq_));
-    transmit();
     return true;
 }
 
 bool LiveLink::sendSimpleCommand(uint16_t msgId, uint8_t taskType, int seq) {
     proto::CommandPayload p{};
-    p.task_type = taskType;
+    p.task_type = msgId == proto::MSG_CMD_STANDBY ? 0 : taskType;
     return sendCommand(msgId, QByteArray(reinterpret_cast<const char*>(&p), sizeof(p)), seq);
 }
 
@@ -129,13 +163,15 @@ bool LiveLink::sendIpConfig(uint8_t mode, uint8_t dspId, const QString& ip,
 }
 
 void LiveLink::onReadyRead() {
-    while (socket_.hasPendingDatagrams()) {
-        QByteArray datagram;
-        datagram.resize(static_cast<int>(socket_.pendingDatagramSize()));
+    while (bound_ && socket_.hasPendingDatagrams()) {
+        const auto size = socket_.pendingDatagramSize();
+        if (size < 0) break;
+        QByteArray datagram(static_cast<int>(size), '\0');
         QHostAddress sender;
         quint16 senderPort = 0;
-        socket_.readDatagram(datagram.data(), datagram.size(), &sender, &senderPort);
-        if (!active_) continue;
+        const auto n = socket_.readDatagram(datagram.data(), datagram.size(), &sender, &senderPort);
+        if (n < 0) break;
+        if (n != size || !active_ || sender != targetHost_ || senderPort != targetPort_) continue;
 
         proto::PacketView view;
         if (!proto::decode(reinterpret_cast<const uint8_t*>(datagram.constData()),
@@ -146,31 +182,31 @@ void LiveLink::onReadyRead() {
         proto::AckPayload ack{};
         if (!proto::asPayload(view, ack) || ack.cmd_msg_id != pendingMsgId_) continue;
 
-        const bool ok = ack.result > 0;
-        timer_.stop();
-        active_ = false;
-        emitEvent(ok ? LiveEvent::Kind::success : LiveEvent::Kind::rejected,
-                  QString("收到应答 0xF000：结果=%1，重试 %2 次，耗时 %3 ms")
-                      .arg(ack.result).arg(retries_).arg(elapsedMs_));
+        // 0 只表示收到，不能据此断言执行成功。
+        using K = LiveEvent::Kind;
+        const auto kind = ack.result == 0 ? K::received : ack.result > 0 ? K::success : K::rejected;
+        stop();
+        emitEvent(kind, QString("收到应答 0xF000：结果=%1%2，重试 %3 次，耗时 %4 ms")
+                      .arg(ack.result).arg(ack.result == 0 ? "（仅收到，未确认执行）" : "")
+                      .arg(retries_).arg(elapsed_.elapsed()));
     }
 }
 
 void LiveLink::onTimeout() {
     if (!active_) return;
-    elapsedMs_ += intervalMs_;
     // 时间轴与 VirtualSession 一致：1 s 重发 #1，2 s #2，3 s #3，4 s 超时（retries=3）
     if (retries_ >= maxRetries_) {
         active_ = false;
         emitEvent(LiveEvent::Kind::timeout,
                   QString("通信超时/失败：重发 %1 次，耗时 %2 ms")
-                      .arg(retries_).arg(elapsedMs_));
+                      .arg(retries_).arg(elapsed_.elapsed()));
         return;
     }
     ++retries_;
+    if (!transmit()) return;
     emitEvent(LiveEvent::Kind::retry,
               QString("超时重发 #%1（同 seq=%2），累计 %3 ms")
-                  .arg(retries_).arg(seq_).arg(elapsedMs_));
-    transmit();
+                  .arg(retries_).arg(seq_).arg(elapsed_.elapsed()));
 }
 
 void LiveLink::stop() {
@@ -179,9 +215,13 @@ void LiveLink::stop() {
 }
 
 void LiveLink::close() {
+    if (!bound_) return;
     stop();
-    socket_.close();
     bound_ = false;
+    socket_.close();
+    elapsed_.invalidate();
+    retries_ = 0;
+    emitEvent(LiveEvent::Kind::disconnected, "UDP 已断开");
 }
 
 }  // namespace radar::cfg

@@ -9,6 +9,7 @@ class QLabel;
 
 namespace radar::cfg {
 QString dashboardStyle();
+bool confirmProfileImport(QWidget* parent);
 QWidget* metricIcon(int index);
 class Selector final : public QComboBox {
 protected:
