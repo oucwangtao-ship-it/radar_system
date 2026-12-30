@@ -62,6 +62,7 @@ inline bool init(const QString& logPath = QStringLiteral("radar_sim.log")) {
 }
 
 inline void shutdown() {
+    qInstallMessageHandler(nullptr);
     if (detail::g_file != nullptr) {
         std::fclose(detail::g_file);
         detail::g_file = nullptr;
