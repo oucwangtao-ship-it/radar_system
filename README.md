@@ -2,13 +2,13 @@
 
 软件工程课程实践项目 3：反无人机软件系统原型（Qt 5 + C++17）。
 
-当前进度（基线 `c10cd36`，PR #9–#28 全量合入）：
+当前进度（基线 `d1c1d88`，PR #1–#30 全量合入）：
 
 - **协议层 `libs/protocol/` + `ieye_a/`**：已完成并统一二进制口径（`0x1005` 75 B / `0x3001` 142 B / `0x3002` 200 B / `0x2081` 164 B），启用 `IEYE_A_CROSS_CHECK` 16 项编译期跨库断言，并消除 MSVC `/W4` `C4127` 告警；`test_protocol` **65 项全过**，`ieye_a` 336 断言已纳入根构建与 CI
 - **仿真器 `sim/`**：已完成状态机、三元组 3 s 去重、`0x3002`（50/10 Hz）与 `0x3001`（12 批）主动上报、`--dest-port2` 双路分发（同时发显示端与打击端）、静默区/位置/IP 配置、威胁排序 V0.1 与真态势打击入口 `radar_strike_live`
 - **显示端 `display/`**：已完成 PPI 圆盘（31 fps / 单帧 6.36 ms）、目标列表、8 段状态条、断链告警与 2 组单测
 - **配置端 `console/`**：已完成深色 Qt 窗口（`--gui --remote`）+ CLI、参数校验/回读/比对、断链告警、JSON 配置导入导出、真 UDP `live_link`（1 s × 3 重发、`0x1005` 75 B 与 `0x2081`）、9 组测试与 17 步 `demo.cmake`
-- **打击界面 `ui/strike/`**：已完成任务 7 目标打击控制台（`IStrikeBackend` / `StrikeWidget` / 共享深色样式 `strike_style.h` / 二次确认 / `strike_audit.log` / 23 项逻辑单测），支持独立运行、真态势 `radar_strike_live` 与综合工作台复用
+- **打击界面 `ui/strike/`**：已完成任务 7 目标打击控制台（`IStrikeBackend` / `StrikeWidget` / 共享深色样式 `strike_style.h` / 二次确认 / `strike_audit.log` / 23 项逻辑单测），PR #30 修复确认框 `?` 图标、深色 QSS、高频刷新滚动闪烁及窄窗截断，支持独立运行、真态势 `radar_strike_live` 与综合工作台复用
 - **一体化综合工作台 `workbench/`**：已完成单窗口 `radar_workbench.exe`，进程内封装仿真内核与回环分发，融合显示态势、任务配置与打击指挥，统一由左侧正式 PPI 联动打击页并向操作员隐藏端口/报文/重发细节
 - **全量回归**：全工程零告警编译通过，`ctest` **17/17 全部通过**，双作业 GitHub Actions CI 已就绪
 
@@ -110,14 +110,19 @@ run_demo.bat        四端独立进程一键启动脚本（纯 ASCII，自动探
 tools/
   probe.py          Python 独立协议探针（与 C++ 交叉验证）
 docs/
+  requirements.md   项目需求分析说明书（v1.0）
+  architecture.md   总体设计说明书（v1.0，含任务 5 威胁排序 / 任务 6 打击分组算法说明）
+  data-dictionary.md 协议解读与全局数据字典（v1.0）
+  project-log.md    项目开发日志与敏捷迭代记录（v1.0）
+  team-division.md  项目任务与分工表（v2.1，含出勤与 ≥2/3 贡献度表决区）
   step-by-step.md   从零实现的分步教程
-  user-manual.md    用户使用与部署手册（v1.1）
-  test-cases.md     测试用例与执行记录（v1.1，91 条）
-  demo-script.md    演示脚本（v2.1，工作台 + 四端联调答辩版）
-  report.md         项目报告（v1.1）
-  acceptance.md     验收记录（v1.1）
-  strike-ui-spec.md 目标打击界面与交互规范
-  change-log.md     需求与协议变更记录（v1.1）
+  user-manual.md    用户使用与部署手册（v1.2）
+  test-cases.md     测试用例与执行记录（v1.2，91 条）
+  demo-script.md    演示脚本（v2.2，工作台 + 四端联调答辩版）
+  report.md         项目报告与项目经验总结（v1.2）
+  acceptance.md     验收记录（v1.2）
+  strike-ui-spec.md 目标打击界面与交互规范（v1.0）
+  change-log.md     需求与协议变更记录（v1.2，CR-001~019）
 ```
 
 ## 仿真器当前能力
