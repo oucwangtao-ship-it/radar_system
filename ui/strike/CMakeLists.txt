@@ -40,3 +40,14 @@ add_executable(test_strike_logic
 )
 target_link_libraries(test_strike_logic PRIVATE strike_logic)
 add_test(NAME strike_logic_unit COMMAND test_strike_logic)
+
+add_executable(test_strike_widget
+    test_strike_widget.cpp
+)
+target_link_libraries(test_strike_widget PRIVATE strike_ui_lib)
+if (WIN32)
+    add_test(NAME strike_widget_unit COMMAND test_strike_widget -platform windows)
+else()
+    add_test(NAME strike_widget_unit COMMAND test_strike_widget -platform offscreen)
+endif()
+set_tests_properties(strike_widget_unit PROPERTIES TIMEOUT 20)

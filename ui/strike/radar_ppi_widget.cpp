@@ -29,11 +29,10 @@ RadarPpiWidget::RadarPpiWidget(QWidget* parent)
     setMinimumSize(200, 180);
     setCursor(Qt::CrossCursor);
 
-    // 约 30 fps 平滑推进扫描线（与 UI 限频规范一致）
+    // 约 30 fps 平滑推进扫描线（仅在 showEvent 可见后启动，避免工作台隐藏时后台空转）
     sweep_timer_ = new QTimer(this);
     sweep_timer_->setInterval(33);
     connect(sweep_timer_, &QTimer::timeout, this, &RadarPpiWidget::advanceSweep);
-    sweep_timer_->start();
 }
 
 void RadarPpiWidget::setTargets(const std::vector<ThreatScoredTarget>& targets,
