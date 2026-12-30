@@ -240,6 +240,21 @@ static void test_all_lengths() {
     for (auto& r : rows) std::printf("  %-18s %3zu bytes\n", r.name, r.size);
 }
 
+// 边界输入：空指针 / 短包 / 未知校验模式必须被拒绝
+static void test_input_guards() {
+    std::printf("[guard] 空指针 / 短包 / 未知校验模式\n");
+    CHECK(!verifyChecksum(nullptr, 10));
+    uint8_t buf33[33] = {};
+    CHECK(!verifyChecksum(buf33, sizeof(buf33)));
+
+    TxContext ctx;
+    ctx.dev_id = kRadarDevId16;
+    auto pkt = encodePacket(ctx, kMsgStatus, StatusReportBody{});
+    CHECK(verifyChecksum(pkt.data(), pkt.size()));
+    pkt[26] = 3;                                  // 未知校验模式
+    CHECK(!verifyChecksum(pkt.data(), pkt.size()));
+}
+
 int main() {
     std::printf("=== iEye protocol unit tests ===\n");
     test_sizes();
@@ -249,6 +264,7 @@ int main() {
     test_checksum_modes();
     test_seq_and_count();
     test_all_lengths();
+    test_input_guards();
 
     std::printf("\n=== result: %d passed, %d failed ===\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

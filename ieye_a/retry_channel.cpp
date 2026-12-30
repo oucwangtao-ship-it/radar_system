@@ -17,6 +17,7 @@ CommandChannel::Step CommandChannel::tick(uint64_t now_ms) {
     Step step{state_, false, resend_};
     if (state_ != State::Waiting) return step;
 
+    if (now_ms < last_send_ms_) last_send_ms_ = now_ms; // 时钟回拨：以当前时刻为基线，避免无符号下溢
     if (now_ms - last_send_ms_ >= policy_.ack_timeout_ms) {
         if (resend_ < policy_.max_resend) {
             ++resend_;
@@ -36,7 +37,7 @@ CommandChannel::AckResult CommandChannel::onAck(uint8_t seq, int8_t result, uint
     if (state_ != State::Waiting || seq != seq_) return AckResult::NoMatch;
 
     state_ = State::Done;
-    rtt_ms_ = now_ms - first_send_ms_;
+    rtt_ms_ = (now_ms >= first_send_ms_) ? now_ms - first_send_ms_ : 0; // 时钟回拨时记 0，不下溢
     return result >= 0 ? AckResult::Ok : AckResult::Rejected;
 }
 

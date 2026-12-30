@@ -115,11 +115,28 @@ static void test_ack_match() {
     CHECK(ch2.state() == CommandChannel::State::Done);
 }
 
+// 5. 时钟回拨：不应误判超时，RTT 不应下溢成超大值
+static void test_clock_rollback() {
+    std::printf("[5] 时钟回拨保护\n");
+    TxContext ctx;
+    ctx.dev_id = kRadarDevId16;
+    auto pkt = encodePacket(ctx, kMsgCmdSearch, TaskBody{});
+    FrameHead h;
+    std::memcpy(&h, pkt.data(), sizeof h);
+
+    CommandChannel ch;
+    ch.send(pkt, h.seq, 1000);
+    CHECK(ch.tick(500).should_send == false);        // 回拨到 500，不应触发重发
+    CHECK(ch.onAck(h.seq, 1, 500) == CommandChannel::AckResult::Ok);
+    CHECK_EQ(ch.rttMs(), 0u);                        // 回拨时刻 RTT 记 0
+}
+
 int main() {
     std::printf("=== iEye timing tests ===\n");
     test_ack_seq();
     test_retry_timeline();
     test_ack_match();
+    test_clock_rollback();
     std::printf("\n=== result: %d passed, %d failed ===\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

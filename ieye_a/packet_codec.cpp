@@ -29,25 +29,27 @@ uint16_t crc16Modbus(const uint8_t* buf, std::size_t len) {
 }
 
 uint16_t calcChecksum(const uint8_t* buf, std::size_t len) {
-    if (len <= kHeadSize) return 0;
+    if (buf == nullptr || len < kHeadSize + kChecksumSize) return 0;
     const std::size_t range = len - kChecksumSize; // 去掉末尾 2 字节校验位
     switch (buf[26]) {                             // FrameHead.checksum_type 偏移 26
-        case kChecksumNone: return 0;
-        case kChecksumSum:  return sum16(buf, range);
-        case kChecksumCrc16:
-        default:            return crc16Modbus(buf, range);
+        case kChecksumNone:  return 0;
+        case kChecksumSum:   return sum16(buf, range);
+        case kChecksumCrc16: return crc16Modbus(buf, range);
+        default:             return crc16Modbus(buf, range); // 未知模式由 verifyChecksum 拒绝
     }
 }
 
 bool verifyChecksum(const uint8_t* buf, std::size_t len,
                     uint16_t* expect, uint16_t* actual) {
-    if (len < kHeadSize + kChecksumSize) return false;
+    if (buf == nullptr || len < kHeadSize + kChecksumSize) return false;
     const uint16_t got = static_cast<uint16_t>(buf[len - 2]) |
                          (static_cast<uint16_t>(buf[len - 1]) << 8);
     const uint16_t want = calcChecksum(buf, len);
     if (expect) *expect = want;
     if (actual) *actual = got;
-    if (buf[26] == kChecksumNone) return true;
+    const uint8_t mode = buf[26];
+    if (mode == kChecksumNone) return true;
+    if (mode != kChecksumSum && mode != kChecksumCrc16) return false; // 未知校验模式不予通过
     return got == want;
 }
 
@@ -61,8 +63,8 @@ uint64_t nowUtcMs() {
 }
 
 bool decodeHeader(const uint8_t* buf, std::size_t len, FrameHead& out, DecodeError& err) {
-    if (len < kHeadSize + kChecksumSize) {
-        err.what = "packet too short: " + std::to_string(len);
+    if (buf == nullptr || len < kHeadSize + kChecksumSize) {
+        err.what = "null or packet too short: " + std::to_string(len);
         return false;
     }
     std::memcpy(&out, buf, sizeof(out));
@@ -85,6 +87,7 @@ bool decodeHeader(const uint8_t* buf, std::size_t len, FrameHead& out, DecodeErr
 }
 
 std::string hexDump(const uint8_t* buf, std::size_t len, std::size_t per_line) {
+    if (buf == nullptr || len == 0) return std::string();
     std::string s;
     char line[8];
     for (std::size_t i = 0; i < len; i += per_line) {
