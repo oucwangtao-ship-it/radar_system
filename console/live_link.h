@@ -27,6 +27,12 @@ struct LiveEvent {
     int     retries = 0;      // 已重发次数，不含首发
     int     elapsedMs = 0;    // 自首发起的毫秒数
     QString detail;
+
+    // 窗口和命令行使用相同的日志等级。
+    int logCode() const {
+        if (kind == Kind::retry) return 2;
+        return kind == Kind::error || kind == Kind::rejected || kind == Kind::timeout ? 3 : 0;
+    }
 };
 
 class LiveLink : public QObject {

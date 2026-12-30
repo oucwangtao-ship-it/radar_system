@@ -86,14 +86,15 @@ static const char* label(Kind kind) {
 
 }
 
-ConsoleService::ConsoleService(std::string scenario) : scenario_(std::move(scenario)) {
+ConsoleService::ConsoleService(std::string scenario, Mode mode)
+    : scenario_(std::move(scenario)), mode_(mode) {
     if (scenario_.empty() || scenario_.find_first_not_of("abcdefghijklmnopqrstuvwxyz") != std::string::npos)
         scenario_ = "manual";
 }
 
 Feedback ConsoleService::record(std::string_view group, Feedback feedback, bool warning) {
     const char* level = warning || feedback.code == 2 ? "WARN" : feedback.code == 0 ? "INFO" : "ERROR";
-    log_ << std::time(nullptr) << " offline " << group << " [" << level << "] "
+    log_ << std::time(nullptr) << (mode_ == Mode::udp ? " udp " : " offline ") << group << " [" << level << "] "
          << feedback.message << std::endl;
     if (!log_) return {4, "Log write failed"};
     return feedback;
@@ -187,6 +188,52 @@ std::vector<ConsoleService::Event> ConsoleService::advance(VirtualSession::Milli
     auto events = session_.advance(delta);
     for (const auto& event : events) record(event);
     return events;
+}
+
+ConsoleService::Event ConsoleService::connect() {
+    const auto event = session_.connect();
+    if (event.kind == Kind::connected) reports_ = missed_ = 0;
+    return record(event);
+}
+
+void ConsoleService::tickReport(bool received) {
+    if (!virtualOnline()) return;
+    if (received) {
+        ++reports_;
+        if (missed_) record("status", {0, "virtual reports resumed"});
+        missed_ = 0;
+    } else if (++missed_ == 3) {
+        record("status", {3, "virtual link lost after 3 missed reports"});
+        disconnect();
+    } else if (missed_ == 1) {
+        record("status", {2, "virtual report missing"});
+    }
+}
+
+// 只把已校验的当前页复制到进程内的模拟副本，不写盘，也没有网络调用。
+std::optional<ConsoleService::Event> ConsoleService::applyVirtual(
+        ParameterGroup group, std::string_view scenario) {
+    if (!virtualOnline() || missed_ || state() != VirtualSession::State::ready || !logOk()) return {};
+    if (group == ParameterGroup::zone && !zone()) return {};
+    const auto events = simulate(scenario);
+    if (events.empty()) return {};
+    const auto& last = events.back();
+    const bool success = last.kind == Kind::success;
+    const char* category = group == ParameterGroup::position ? "position" :
+                           group == ParameterGroup::network ? "network" : "zone";
+    record(category, {success ? 0 : 3, "virtual apply " + describeEvent(last)});
+    if (!logOk()) return {};
+    if (success) {
+        switch (group) {
+        case ParameterGroup::position: virtual_.position = position(); break;
+        case ParameterGroup::network: virtual_.network = network(); break;
+        case ParameterGroup::zone:
+            virtual_.start = zone()->start_001deg;
+            virtual_.end = zone()->end_001deg;
+            break;
+        }
+    }
+    return last;
 }
 
 // 命令行和窗口共用虚拟时间线。只有已就绪的本地会话能演示。

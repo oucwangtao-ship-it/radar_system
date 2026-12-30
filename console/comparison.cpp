@@ -30,7 +30,11 @@ std::string describeComparison(const Comparison& f) {
            " saved=" + show(f.saved, f.savedMatches) + " sample=" + f.sample;
 }
 
-QueryResult ConsoleService::query(ParameterGroup group) {
+// 只读预览用于切换标签页，不产生操作日志。
+QueryResult ConsoleService::inspect(ParameterGroup group, bool fixedExample) const {
+    const bool connected = virtualOnline() && !fixedExample;
+    const VirtualValues defaults;
+    const auto& sampleValues = connected ? virtual_ : defaults;
     QueryResult result;
     const char* name = group == ParameterGroup::position ? "position" :
                        group == ParameterGroup::network ? "network" : "zone";
@@ -54,33 +58,41 @@ QueryResult ConsoleService::query(ParameterGroup group) {
         PositionConfig disk;
         loaded = exists && disk.load() == ConfigError::none;
         const auto& saved = disk.read();
-        add("longitude", position()[0], saved[0], "112.123456", Rule::position);
-        add("latitude", position()[1], saved[1], "-34.5", Rule::position);
-        add("altitude_m", position()[2], saved[2], "10", Rule::position);
+        add("longitude", position()[0], saved[0], sampleValues.position[0], Rule::position);
+        add("latitude", position()[1], saved[1], sampleValues.position[1], Rule::position);
+        add("altitude_m", position()[2], saved[2], sampleValues.position[2], Rule::position);
     } else if (group == ParameterGroup::network) {
         NetworkConfig disk;
         loaded = exists && disk.load() == ConfigError::none;
         const auto& saved = disk.read();
-        add("ip", network()[0], saved[0], "192.0.2.10");
-        add("mask", network()[1], saved[1], "255.255.255.0");
-        add("gateway", network()[2], saved[2], "192.0.2.1");
-        add("port", network()[3], saved[3], "6280", Rule::integer);
+        add("ip", network()[0], saved[0], sampleValues.network[0]);
+        add("mask", network()[1], saved[1], sampleValues.network[1]);
+        add("gateway", network()[2], saved[2], sampleValues.network[2]);
+        add("port", network()[3], saved[3], sampleValues.network[3], Rule::integer);
     } else {
         Store disk;
         loaded = exists && disk.load() == Result::applied;
         const auto saved = disk.read();
         const auto current = zone();
         add("start_001deg", current ? std::to_string(current->start_001deg) : "",
-            saved ? std::to_string(saved->start_001deg) : "", "35025");
+            saved ? std::to_string(saved->start_001deg) : "", std::to_string(sampleValues.start));
         add("end_001deg", current ? std::to_string(current->end_001deg) : "",
-            saved ? std::to_string(saved->end_001deg) : "", "1000");
+            saved ? std::to_string(saved->end_001deg) : "", std::to_string(sampleValues.end));
     }
     const bool failed = ec || (exists && !loaded);
     const char* state = failed ? "invalid-or-unreadable" : loaded ? "loaded" : "missing";
-    result.summary = std::string(name) + " source=fixture file=" + state +
+    result.summary = std::string(name) + (connected ? " source=virtual" : " source=fixture") + " file=" + state +
                      " different_fields=" + std::to_string(differences);
-    const auto feedback = record("query", {failed ? 5 : 0, result.summary},
-                                 !failed && (!loaded || differences > 0));
+    result.code = failed ? 5 : 0;
+    return result;
+}
+
+QueryResult ConsoleService::query(ParameterGroup group) {
+    auto result = inspect(group);
+    bool warning = false;
+    for (const auto& field : result.fields)
+        if (field.currentMatches == false || field.savedMatches != true) warning = true;
+    const auto feedback = record("query", {result.code, result.summary}, !result.code && warning);
     result.code = feedback.code;
     result.summary = feedback.message;
     return result;

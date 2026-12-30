@@ -19,6 +19,7 @@ struct HistoryEntry {
     std::string group;
     std::string message;
     std::string level = "UNKNOWN";
+    bool udp = false;
 };
 
 struct HistoryResult {

@@ -34,8 +34,9 @@ target_link_libraries(radar_cfg PRIVATE cfg_core)
 # 主工程默认带窗口，独立测试可显式关闭 Qt。
 option(RADAR_CFG_GUI "构建配置端 Qt 窗口" ${RADAR_WITH_APPS})
 if(RADAR_CFG_GUI)
-    find_package(Qt5 5.15 REQUIRED COMPONENTS Widgets)
-    add_library(cfg_widgets config_window.cpp config_window.h parameter_panel.cpp)
+    find_package(Qt5 5.15 REQUIRED COMPONENTS Widgets Network)
+    add_library(cfg_widgets config_window.cpp config_window.h parameter_panel.cpp dashboard.cpp dashboard.h
+        profile.cpp profile.h)
     target_link_libraries(cfg_widgets PUBLIC cfg_core Qt5::Widgets Qt5::Network cfg_live)
     target_link_libraries(radar_cfg PRIVATE cfg_widgets)
     target_compile_definitions(radar_cfg PRIVATE RADAR_CFG_GUI)
@@ -44,7 +45,7 @@ if(RADAR_CFG_GUI)
     if(WIN32)
         add_custom_command(TARGET radar_cfg POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "$<TARGET_FILE:Qt5::Core>" "$<TARGET_FILE:Qt5::Gui>" "$<TARGET_FILE:Qt5::Widgets>"
+                "$<TARGET_FILE:Qt5::Core>" "$<TARGET_FILE:Qt5::Gui>" "$<TARGET_FILE:Qt5::Widgets>" "$<TARGET_FILE:Qt5::Network>"
                 "$<TARGET_FILE_DIR:radar_cfg>"
             COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:radar_cfg>/platforms"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different

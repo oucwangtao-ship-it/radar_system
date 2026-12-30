@@ -17,15 +17,19 @@
 
 每个文件一行，首项为版本，后续字段用空格分隔。当前表单初始值为位置全零、网络 127.0.0.1 / 255.0.0.0 / 0.0.0.0 / 6280、静默区未设置。样例取自 [离线演示](demo.cmake)，独立于这些默认值。网络配置不影响本机网卡。
 
+### 离线配置包
+
+JSON 文件最大 64 KB，根对象中 format 为字符串 radar-cfg-v1。position 包含 longitude、latitude、altitude_m，network 包含 ip、mask、gateway、port，zone 包含 start_deg、end_deg。所有字段值均为字符串，角度单位为度，静默区两项可同时为空。配置包不包含日志、任务或会话状态。
+
 ## 2. 查询与比较
 
-`ConsoleService::query(ParameterGroup)` 返回 [QueryResult](comparison.h)。只读配置，追加一条查询摘要日志。
+`ConsoleService::inspect(ParameterGroup)` 为只读预览，不追加日志。`ConsoleService::query(ParameterGroup)` 返回 [QueryResult](comparison.h)。只读配置，追加一条查询摘要日志。
 
 | 字段 | 含义 |
 |---|---|
 | code / summary | 退出码与查询摘要。file=loaded、missing、invalid-or-unreadable 对应成功、尚未保存、损坏或不可读 |
 | fields[].name | 表格中的字段名 |
-| current / saved / sample | 当前表单值、单独读出的文件值、固定虚拟样例。缺失值用空字符串表示 |
+| current / saved / sample | 当前表单值、单独读出的文件值和对照值。断开时为固定样例，模拟连接期间为内存副本。缺失值用空字符串表示 |
 | currentMatches / savedMatches | 分别与 sample 对比。可选布尔值，空表示不可比较，输出 n/a |
 | different_fields | 至少一列明确不同的字段数，同一字段只计一次。缺值不算差异，需同时检查 file 状态 |
 
@@ -39,14 +43,14 @@
 |---|---|
 | link | disconnected、ready、waiting。断开时 radar 为空，状态区应清空旧值 |
 | radar.work | 复用 proto::WorkState，当前样例覆盖 standby、search、track |
-| rangeMeters / frequencyGHz | 无符号整数米 / double GHz。本地固定样例为 5000 米、15.80 GHz，不能据此推断设备能力 |
+| rangeMeters / frequencyGHz | 无符号整数米 / double GHz。待机样例为 5000 米、15.80 GHz。搜索和跟踪时，范围只读样例按上报序号循环，不能据此推断设备能力 |
 | deployed | 布尔，retracted 样例为 false，其他有数据样例为 true |
 | faults | 4 个字节，先硬件后软件。fault 样例为 01 00 00 00，其余全零 |
 | frequencyNotice() | 只返回“该版本协议未定义频点参数”的本地提示，不接受设置值，不写配置文件 |
 
 ## 4. 日志与异常
 
-新日志格式为 `Unix秒 offline 类别 [等级] 消息`。历史查询会识别旧记录并将其等级标为 UNKNOWN。服务正常启动和结束时命令行写入 app 事件，帮助与历史查询除外。异常终止或日志文件不可写时不能保证退出记录。
+新日志格式为 `Unix秒 模式 类别 [等级] 消息`。模式为 `offline` 或 `udp`，表示程序运行模式。UDP 模式的日志在表格及导出中增加 `[UDP]` 前缀。历史查询会识别旧记录并将其等级标为 UNKNOWN。服务正常启动和结束时命令行写入 app 事件，帮助与历史查询除外。异常终止或日志文件不可写时不能保证退出记录。
 
 | 字段 | 取值与说明 |
 |---|---|

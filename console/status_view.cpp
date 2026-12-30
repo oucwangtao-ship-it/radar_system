@@ -3,7 +3,7 @@
 #include <sstream>
 
 namespace radar::cfg {
-StatusView sampleStatus(VirtualSession::State link, StatusExample example) {
+StatusView sampleStatus(VirtualSession::State link, StatusExample example, unsigned report) {
     // 无连接时不回显上一次的工作状态。
     if (link == VirtualSession::State::disconnected) return {link, std::nullopt};
     RadarSnapshot data;
@@ -13,6 +13,11 @@ StatusView sampleStatus(VirtualSession::State link, StatusExample example) {
     case StatusExample::track: data.work = proto::STATE_TRACK; break;
     case StatusExample::retracted: data.deployed = false; break;
     case StatusExample::fault: data.faults[0] = 1; break;
+    }
+    // 轮播虚构的只读样例，暂停期间沿用上一次读数。
+    if (example == StatusExample::search || example == StatusExample::track) {
+        constexpr std::array<unsigned, 6> ranges{5000, 5050, 5100, 5050, 5000, 4950};
+        data.rangeMeters = ranges[report % ranges.size()];
     }
     return {link, data};
 }
