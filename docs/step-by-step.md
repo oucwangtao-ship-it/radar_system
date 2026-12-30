@@ -104,6 +104,8 @@ radar_system/
 ├── console/                    指挥配置端 radar_cfg（第 6 步）
 ├── display/                    指挥显示端 radar_display（第 7 步）
 ├── ui/strike/                  任务 7 目标打击控制台（第 8 步）
+├── workbench/                  一体化综合工作台 radar_workbench（单窗口融合显示/配置/打击）
+├── run_demo.bat                四端独立进程一键启动脚本
 └── tools/probe.py              Python 独立协议探针
 ```
 
@@ -451,10 +453,11 @@ for (auto& t : sortedTracks)
 | 步骤 | 状态 | 产物 |
 |---|---|---|
 | 1 环境 | ✅ 已验证 | VS2019/2022 + CMake ≥ 3.20 + Qt 5.15 已跑通（双作业 CI 就绪） |
-| 2 骨架 | ✅ | `radar_system/`（`libs/protocol`、`ieye_a`、`sim`、`console`、`display`、`ui/strike`） |
-| 3 协议内核 | ✅ 65 项测试全过 + `ieye_a` 336 断言 | `libs/protocol/`、`ieye_a/`（含 `IEYE_A_CROSS_CHECK`） |
+| 2 骨架 | ✅ | `radar_system/`（`libs/protocol`、`ieye_a`、`sim`、`console`、`display`、`ui/strike`、`workbench`） |
+| 3 协议内核 | ✅ 65 项测试全过 + `ieye_a` 336 断言 | `libs/protocol/`、`ieye_a/`（含 `IEYE_A_CROSS_CHECK`，零编译告警） |
 | 4 UDP 收发 | ✅ 已实测 10,201 包零丢包 | `sim/`、`console/live_link`、`display/net`、`tools/probe.py` |
-| 5 仿真器 | ✅ 全功能闭环 | `sim/`（`radar_sim.exe`，50/10 Hz `0x3002` + 12 批 `0x3001` + 静默区/位置/IP） |
-| 6 配置端 | ✅ Qt/CLI + 真 UDP 链路 | `console/`（`radar_cfg.exe` + 9 组 `ctest` + 17 步 `demo.cmake`） |
+| 5 仿真器 | ✅ 全功能闭环 | `sim/`（`radar_sim.exe`，50/10 Hz `0x3002` + 12 批 `0x3001` + `--dest-port2` 双路分发 + 静默区/位置/IP） |
+| 6 配置端 | ✅ 深色 Qt/CLI + 真 UDP 链路 | `console/`（`radar_cfg.exe`、`--gui --remote`、参数回读/断链告警/JSON 导入导出 + 9 组 `ctest` + 17 步 `demo.cmake`） |
 | 7 显示端 | ✅ 31 fps 稳态 PPI | `display/`（`radar_display.exe` + `HANDOFF.md` + `PERF.md` + 2 组单测） |
 | 8 高级任务 | ✅ 代码与单测全过 | `sim/threat_ranking`、`sim/radar_strike_live`、`ui/strike/`（23 项逻辑单测） |
+| 9 综合工作台 | ✅ 单窗口融合就绪 | `workbench/`（`radar_workbench.exe`，融合显示/配置/打击，左侧正式 PPI 联动）与 `run_demo.bat` 四端一键启动 |

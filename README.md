@@ -2,14 +2,15 @@
 
 软件工程课程实践项目 3：反无人机软件系统原型（Qt 5 + C++17）。
 
-当前进度（基线 `05d0331`，PR #9–#17 全量合入）：
+当前进度（基线 `c10cd36`，PR #9–#28 全量合入）：
 
-- **协议层 `libs/protocol/` + `ieye_a/`**：已完成并统一二进制口径（`0x1005` 75 B / `0x3001` 142 B / `0x3002` 200 B / `0x2081` 164 B），启用 `IEYE_A_CROSS_CHECK` 16 项编译期跨库断言；`test_protocol` **65 项全过**，`ieye_a` 336 断言已纳入根构建与 CI
-- **仿真器 `sim/`**：已完成状态机、三元组 3 s 去重、`0x3002`（50/10 Hz）与 `0x3001`（12 批）主动上报、静默区/位置/IP 配置、威胁排序 V0.1 与真态势打击入口 `radar_strike_live`
+- **协议层 `libs/protocol/` + `ieye_a/`**：已完成并统一二进制口径（`0x1005` 75 B / `0x3001` 142 B / `0x3002` 200 B / `0x2081` 164 B），启用 `IEYE_A_CROSS_CHECK` 16 项编译期跨库断言，并消除 MSVC `/W4` `C4127` 告警；`test_protocol` **65 项全过**，`ieye_a` 336 断言已纳入根构建与 CI
+- **仿真器 `sim/`**：已完成状态机、三元组 3 s 去重、`0x3002`（50/10 Hz）与 `0x3001`（12 批）主动上报、`--dest-port2` 双路分发（同时发显示端与打击端）、静默区/位置/IP 配置、威胁排序 V0.1 与真态势打击入口 `radar_strike_live`
 - **显示端 `display/`**：已完成 PPI 圆盘（31 fps / 单帧 6.36 ms）、目标列表、8 段状态条、断链告警与 2 组单测
-- **配置端 `console/`**：已完成 Qt 窗口 + CLI、参数校验/比对、真 UDP `live_link`（含 1 s × 3 重发与 `0x2081`）、9 组测试与 17 步 `demo.cmake`
-- **打击界面 `ui/strike/`**：已完成任务 7 目标打击控制台（`IStrikeBackend` / `StrikeWidget` / 二次确认 / `strike_audit.log` / 23 项逻辑单测），已与 `radar_strike_live` 联调打通
-- **全量回归**：`ctest` **17/17 全部通过**，双作业 GitHub Actions CI 已就绪
+- **配置端 `console/`**：已完成深色 Qt 窗口（`--gui --remote`）+ CLI、参数校验/回读/比对、断链告警、JSON 配置导入导出、真 UDP `live_link`（1 s × 3 重发、`0x1005` 75 B 与 `0x2081`）、9 组测试与 17 步 `demo.cmake`
+- **打击界面 `ui/strike/`**：已完成任务 7 目标打击控制台（`IStrikeBackend` / `StrikeWidget` / 共享深色样式 `strike_style.h` / 二次确认 / `strike_audit.log` / 23 项逻辑单测），支持独立运行、真态势 `radar_strike_live` 与综合工作台复用
+- **一体化综合工作台 `workbench/`**：已完成单窗口 `radar_workbench.exe`，进程内封装仿真内核与回环分发，融合显示态势、任务配置与打击指挥，统一由左侧正式 PPI 联动打击页并向操作员隐藏端口/报文/重发细节
+- **全量回归**：全工程零告警编译通过，`ctest` **17/17 全部通过**，双作业 GitHub Actions CI 已就绪
 
 ## 环境要求
 
@@ -59,21 +60,40 @@ ctest --test-dir build -C Debug --output-on-failure
 
 `CMAKE_PREFIX_PATH` 指向 Qt 套件根目录（即 `qmake -query QT_INSTALL_PREFIX` 的输出）。期望 `ctest` 输出 `100% tests passed, 0 tests failed out of 17`。
 
-### 启动联调
+### 启动运行与联调
+
+> 下述两种方式均使用本地回环端口 `6280 / 6281 / 6282`，请二选一启动，勿同时打开。
+
+#### 方式一：启动单窗口一体化综合工作台（推荐）
+
+```powershell
+$env:PATH = "<你的 Qt 5.15 安装路径>\bin;" + $env:PATH
+.\build\workbench\Debug\radar_workbench.exe
+```
+
+#### 方式二：四端独立进程一键启动（`run_demo.bat`）或手动分端启动
+
+```powershell
+# 一键拉起 radar_sim + radar_display + radar_strike_live + radar_cfg
+$env:QT_BIN = "<你的 Qt 5.15 安装路径>\bin"
+.\run_demo.bat
+```
+
+如需手动分端调试：
 
 ```powershell
 $env:PATH = "<你的 Qt 5.15 安装路径>\bin;" + $env:PATH
 
-# 1. 启动仿真雷达（默认监听 127.0.0.1:0x1888，上报至 127.0.0.1:0x1889，50 Hz，12 批）
-.\build\sim\Debug\radar_sim.exe -n 12
+# 1. 启动仿真雷达（监听 127.0.0.1:6280，一份态势双路发往 6281 显示端与 6282 打击端）
+.\build\sim\Debug\radar_sim.exe -n 12 -r 50 -o 0x1889 --dest-port2 6282
 
-# 2. 另开终端用配置端或探针切搜索态并配置参数
-.\build\console\Debug\radar_cfg.exe
+# 2. 启动指挥配置端（直连本地仿真器）或用探针切搜索态
+.\build\console\Debug\radar_cfg.exe --gui --remote 127.0.0.1:6280
 # 或：python tools\probe.py cmd 0x1004
 
-# 3. 启动指挥中心 PPI 显示端（或错开启动真态势打击控制台 radar_strike_live.exe）
+# 3. 分别启动指挥中心 PPI 显示端（6281）与真态势打击控制台（6282）
 .\build\display\Debug\radar_display.exe
-# 或：.\build\sim\Debug\radar_strike_live.exe
+.\build\sim\Debug\radar_strike_live.exe -p 6282
 ```
 
 ## 目录
@@ -84,25 +104,27 @@ ieye_a/             成员 A 协议库与超时重发通道（已接入根构建
 sim/                雷达仿真器 + 威胁排序 V0.1 + 真态势打击联调入口（B 负责）
 display/            指挥中心 PPI 显示端（C 负责，含 HANDOFF.md / PERF.md 与 2 组单测）
 console/            指挥配置端 Qt/CLI + 真 UDP live_link（D 负责，含 HANDOFF.md / TEST_REPORT.md / 9 组测试）
-ui/strike/          任务 7 目标打击控制台（E 负责，含 IStrikeBackend / StrikeWidget / 23 项逻辑单测）
+ui/strike/          任务 7 目标打击控制台（E 负责，含 IStrikeBackend / StrikeWidget / strike_style.h / 23 项逻辑单测）
+workbench/          一体化综合工作台 radar_workbench（单窗口融合显示/配置/打击，左侧正式 PPI 联动）
+run_demo.bat        四端独立进程一键启动脚本（纯 ASCII，自动探测 QT_BIN / QT_ROOT_DIR / PATH）
 tools/
   probe.py          Python 独立协议探针（与 C++ 交叉验证）
 docs/
   step-by-step.md   从零实现的分步教程
-  user-manual.md    用户使用与部署手册（v1.0）
-  test-cases.md     测试用例与执行记录（v1.0，91 条）
-  demo-script.md    演示脚本（v2.0，四端联调答辩版）
-  report.md         项目报告（v1.0）
-  acceptance.md     验收记录（v1.0）
+  user-manual.md    用户使用与部署手册（v1.1）
+  test-cases.md     测试用例与执行记录（v1.1，91 条）
+  demo-script.md    演示脚本（v2.1，工作台 + 四端联调答辩版）
+  report.md         项目报告（v1.1）
+  acceptance.md     验收记录（v1.1）
   strike-ui-spec.md 目标打击界面与交互规范
-  change-log.md     需求与协议变更记录（v1.0）
+  change-log.md     需求与协议变更记录（v1.1）
 ```
 
 ## 仿真器当前能力
 
 | 能力 | 状态 |
 |---|---|
-| 绑定 UDP 端口（默认 `127.0.0.1:0x1888`，支持 `-a/-p/-d/-o/-r/-n` 配置） | ✅ |
+| 绑定 UDP 端口（默认 `127.0.0.1:0x1888`，支持 `-a/-p/-d/-o/--dest-port2/-r/-n` 配置） | ✅ |
 | 收包并解码，非法包拦截并计数，日志双写（stderr + `radar_sim.log`） | ✅ |
 | 状态机：待机 / 搜索 / 跟踪（`0x1005` 75 B 参数生效）+ 展开撤收 | ✅ |
 | 命令应答 `0xF000` 与 `(device_id, msg_id, seq)` 三元组 3 秒去重 | ✅ |
