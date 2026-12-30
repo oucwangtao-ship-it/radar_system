@@ -1,6 +1,6 @@
 # 反无人机雷达仿真—配置—显示系统 项目报告
 
-> 版本：v1.2（2026-12-30，基于 `origin/main` 基线 `d1c1d88`，含 PR #1–#30 全量合入）
+> 版本：v1.3（2026-12-30，基于 `origin/main` 基线 `1b2ad95`，含 PR #1–#36 全量合入 + `ui/strike/` 单测补强）
 > 评分口径：成果演示 50（功能 20 / 指标 15 / 效果 10 / 设计 5）+ 项目文档 40（文档 20 / 编码 10 / 日志 10）+ 出勤 10。
 > 写作原则：每节先结论后证据；所有数字可追溯至真实命令、用例编号或验收表，未满时长或未定阈值项如实标注。
 > 主笔：E；协作：A（协议/构建/CI）、B（仿真/威胁排序/真态势联调）、C（显示）、D（配置/真链路）。
@@ -9,9 +9,9 @@
 
 ## 0. 摘要
 
-**总结论**：本项目围绕 iEye 系列雷达与指挥中心通信协议（V1.00.07），完成了**统一共享协议库 + 仿真/配置/显示/打击四端可执行程序 + 单窗口一体化综合工作台（`radar_workbench`）+ 威胁排序/打击分组/打击界面三项反无人机高级任务**。截至 2026-12-30（代码基线 `d1c1d88` + 打击单测扩充），全工程在 Windows + MSVC + CMake + Qt 5.15 环境下**零错误零告警**构建通过，**全量 `ctest` 18 组测试 100% 通过（0 失败，7.48 s）**：
+**总结论**：本项目围绕 iEye 系列雷达与指挥中心通信协议（V1.00.07），完成了**统一共享协议库 + 仿真/配置/显示/打击四端可执行程序 + 单窗口一体化综合工作台（`radar_workbench`）+ 威胁排序/打击分组/打击界面三项反无人机高级任务**。截至 2026-12-30（代码基线 `1b2ad95` + 打击单测扩充），全工程在 Windows + MSVC + CMake + Qt 5.15 环境下**零错误零告警**构建通过，**全量 `ctest` 18 组测试 100% 通过（0 失败，7.69 s）**：
 
-- **协议单一真源与跨库锁死**：PR #10/#12/#17/#24 完成 `libs/protocol/` 与 `ieye_a/` 的二进制口径统一（`0x1005` 75 B、`0x3001` 142 B、`0x3002` 200 B、`0x2081` 164 B），通过 `IEYE_A_CROSS_CHECK` 在编译期以 16 项 `static_assert` 锁死两套实现布局，并消除 `test_protocol.cpp` 的 MSVC `C4127` 告警；`test_protocol` **65/65 通过**，`ieye_a` 336 断言全过，且已接入双作业 GitHub Actions CI。
+- **协议单一真源与跨库锁死**：PR #10/#12/#17/#24/#36 完成 `libs/protocol/` 与 `ieye_a/` 的二进制口径统一（`0x1005` 75 B、`0x3001` 142 B、`0x3002` 200 B、`0x2081` 164 B）与边界加固（空指针/短包拦截、未知校验模式拒绝、时钟回拨保护），通过 `IEYE_A_CROSS_CHECK` 在编译期以 16 项 `static_assert` 锁死两套实现布局，并消除 `test_protocol.cpp` 的 MSVC `C4127` 告警；`test_protocol` **65/65 通过**，`ieye_a` **344 断言（312 + 32）**全过，且已接入双作业 GitHub Actions CI。
 - **四端解耦 + 一体化综合工作台双形态交付**：`radar_sim` 实现完整状态机、三元组 3 秒去重（关闭 `DEF-002`）、`0x3002`（50 Hz/10 Hz）与 `0x3001`（12 批）双路主动上报（`--dest-port2`）、静默区/位置/IP 配置、威胁排序 V0.1 与真态势打击入口 `radar_strike_live`；`radar_display` 实现 31 fps 稳态 PPI 显示与航迹老化；`radar_cfg` 实现深色 Qt 窗口（`--gui --remote`）/CLI/参数回读/断链告警/JSON 配置导入导出/真 UDP 链路与 17 步离线验证；`ui/strike` 实现防误操作打击控制台、共享样式 `strike_style.h` 与审计落盘；PR #25/#26/#28 进一步合入 `workbench/` 单窗口一体化综合工作台（`radar_workbench.exe`），融合显示/配置/打击、隐藏内部通信字样并由左侧正式 PPI 直接联动打击页；`run_demo.bat` 同步升级为纯 ASCII 四端一键启动脚本（关闭 `DEF-007`）。
 - **量化指标实测**：连续 **30 分钟（1800.02 s）**高频实收 **306,001 包零丢包、零乱序、零非法包**，内存（`Private` 2,532 → 2,436 KB）与句柄（228 → 225）零泄漏（`AC-05` 通过），另附 20 目标 250 pkt/s 零丢包；`0x3002` 实测 **50.0 Hz / 10.10 Hz** 双档精准；500 包本地 UDP 指令 RTT 均值 **0.089 ms**（P95 0.158 ms）；显示端单帧渲染 **6.36 ms**、延迟 `age_ms` 均值 **29.7 ms**。
 
@@ -65,11 +65,11 @@ flowchart TB
 
     subgraph Core["共享协议层（A 主责，编译期跨库锁死）"]
         PROTO["libs/protocol (65 项自测 + 16 项跨库 static_assert)"]
-        IEYEA["ieye_a/ (307 协议 + 29 重发断言，接入根 CMake/CI)"]
+        IEYEA["ieye_a/ (312 协议 + 32 重发断言，接入根 CMake/CI)"]
     end
 
     subgraph QA["自动化验证与 CI"]
-        CTEST["ctest 17 组回归 + GitHub Actions 双作业 CI"]
+        CTEST["ctest 18 组回归 + GitHub Actions 双作业 CI"]
         PROBE["tools/probe.py (Python 独立协议探针)"]
     end
 
@@ -87,7 +87,7 @@ flowchart TB
 ### 2.2 四条关键架构与工程决策
 
 1. **只有协议层能碰字节**：所有业务端统一走 `proto::encodeMsg()` / `proto::decode()` / `proto::asPayload<T>()`，应用层零报文级 `memcpy`；两套协议库（`libs/protocol` 与 `ieye_a`）由编译期 `IEYE_A_CROSS_CHECK` 锁死尺寸与偏移，彻底根治双库分叉（`CR-009`）。
-2. **数据与界面解耦、逻辑可无头单测**：`radar_sim_core`、`display_core`、`cfg_core`、`strike_logic` 均抽离为不依赖 `Qt5::Widgets` 的静态库，实现 17 组毫秒级 `ctest` 回归。
+2. **数据与界面解耦、逻辑可无头单测**：`radar_sim_core`、`display_core`、`cfg_core`、`strike_logic` 均抽离为不依赖 `Qt5::Widgets` 的静态库，实现 18 组秒级 `ctest` 回归。
 3. **收包线程与渲染限频解耦**：`display/` 采用工作线程 `QUdpSocket` 收包写 `TrackStore`，UI 线程 33 ms 定时器只读快照渲染，配合静态底图/HUD 烘焙与列表 5 Hz 降频，将单帧渲染耗时从初版 215 ms 优化至 **6.36 ms**（提速 34 倍）。
 4. **接口契约复用而非重复造轮子**：C 的 `display/model/threat_eval.cpp` 直接复用 B 的 `radar::sim::scoreTrack()`；B 的 `sim/live_strike_backend.cpp` 直接实现 E 的 `IStrikeBackend` 契约并挂载 E 的 `StrikeWidget`，确保显示端与打击端的威胁分、存活/移除阈值（3 s / 10 s）和断链阈值（3 s）全系统一致。
 
@@ -101,7 +101,7 @@ flowchart TB
 |---|---|
 | `libs/protocol/include/protocol/{frame,checksum,messages,codec}.h` | 32 B `FrameHead`（`pack(1)` + 全字段 `offsetof` 静态断言）、和校验 + CRC16/MODBUS（`"123456789" -> 0x4B37`）、统一后全量载荷结构（`CommandPayload` 17 B、`TrackCmdPayload` 41 B、`AckPayload` 19 B、`QueryPayload` 18 B、`SilenceZonePayload` 20 B、`PositionPayload` 36 B、`IpConfigPayload` 130 B、`TrackInfo` 71 B、`TrackPayload` 108 B、`StatusPayload` 166 B）与零拷贝 `PacketView` 解码 |
 | `libs/protocol/tests/test_protocol.cpp` | 65 项契约自测 + 2 套逐字节黄金报文（`0x1004` 和校验 `0x050F` / CRC16 `0xAE45`）+ 16 项 `IEYE_A_CROSS_CHECK` 编译期跨库断言 |
-| `ieye_a/` | 完整协议编解码与指挥端 `CommandChannel` 重发通道（1 s × 3 次、同 `seq` 配对与 RTT 统计），已接入根 `CMakeLists.txt` 与 CI，`307 + 29` 断言随 `ctest` 运行 |
+| `ieye_a/` | 完整协议编解码与指挥端 `CommandChannel` 重发通道（1 s × 3 次、同 `seq` 配对、RTT 统计与 PR #36 空指针/未知校验/时钟回拨保护），已接入根 `CMakeLists.txt` 与 CI，`312 + 32 = 344` 断言随 `ctest` 运行 |
 
 ### 3.2 仿真雷达与威胁/真态势联调（`sim/` + `tools/probe.py`，B 主责）
 
@@ -145,7 +145,7 @@ flowchart TB
 ## 4. 测试
 
 **结论**：全工程自动化与系统级测试全面通过，**0 失败、0 编译告警**：
-1. **全量 `ctest`（2026-12-30 复测）**：**18/18 组全部通过（7.48 s）**，全工程（含 `radar_workbench.exe` 与 `ui/strike/` 单测扩充）MSVC `/W4` 零告警编译通过；涵盖 `protocol`（65 断言）、`ieyea_protocol_unit`（307 断言）、`ieyea_retry_unit`（29 断言）、`strike_logic_unit`（81 断言）、`strike_widget_unit`（24 断言）、`track_command_unit`、`threat_ranking_unit`、`display_geometry`、`display_track_store` 及 `cfg_*` 9 组配置端测试（含真 Qt 窗口 `cfg_window` 与真 UDP `cfg_live`）。
+1. **全量 `ctest`（2026-12-30 复测，基线 `1b2ad95`）**：**18/18 组全部通过（7.69 s）**，全工程（含 `radar_workbench.exe`、PR #36 `ieye_a/` 加固与 `ui/strike/` 单测扩充）MSVC `/W4` 零告警编译通过；涵盖 `protocol`（65 断言）、`ieyea_protocol_unit`（312 断言）、`ieyea_retry_unit`（32 断言）、`strike_logic_unit`（81 断言）、`strike_widget_unit`（24 断言）、`track_command_unit`、`threat_ranking_unit`、`display_geometry`、`display_track_store` 及 `cfg_*` 9 组配置端测试（含真 Qt 窗口 `cfg_window` 与真 UDP `cfg_live`）。
 2. **端到端系统用例（`TC-E2E-001`–`014`）**：**14/14 全部通过**，其中此前 12/23 实测失败并暴露 `DEF-002` 的 `TC-E2E-006` 已在 PR #11 修复后复测通过正式关单；静默区 0°–180° 过滤（0 条漏报）、位置回读与 `0x3001` 坐标同步、`0x2081` 164 B 批量 IP 配置及 `console/demo.cmake` 17 步均实测通过。
 3. **缺陷闭环**：评审与测试阶段登记的全部 7 项缺陷（`DEF-001`–`DEF-007`，含 PR #24 修复的 `run_demo.bat` 路径规范问题）以及 `OBS-001`（`test_protocol.cpp` `C4127` 告警）均已验证关闭。
 
@@ -157,8 +157,8 @@ flowchart TB
 
 | 编号 | 指标 / 验收项 | 关联用例 | 目标值 | 最新实测结果（12/29–12/30） | 结论 |
 |---|---|---|---|---|---|
-| AC-01 | 协议与全量自测 | `TC-PROTO-*` + `ctest` | 协议全过、0 失败；`ctest` 全过 | 零告警编译（含 `radar_workbench.exe`）；`test_protocol.exe`：`通过 65 项，失败 0 项`（+ 16 项跨库 `static_assert`）；`ctest`：`100% tests passed, 0 tests failed out of 18`（7.48 s，含 `strike_logic` 81 断言 + `strike_widget` 24 断言） | **通过** |
-| AC-02 | 单包收发无丢包 | `TC-NFR-001`、`TC-E2E-001` | 连续 ≥1000 包无丢包、无乱序 | 60 秒连续实收 **10,201 包**，`lost=0`、`out_of_order=0`、`seq_monotonic=True`、`bad=0`；另显示端 69 秒 169.9 pkt/s 丢包率 `0.0%` | **通过** |
+| AC-01 | 协议与全量自测 | `TC-PROTO-*` + `ctest` | 协议全过、0 失败；`ctest` 全过 | 零告警编译（含 `radar_workbench.exe`）；`test_protocol.exe`：`通过 65 项，失败 0 项`（+ 16 项跨库 `static_assert`）；`ctest`：`100% tests passed, 0 tests failed out of 18`（7.69 s，含 `ieye_a` 344 断言、`strike_logic` 81 断言 + `strike_widget` 24 断言） | **通过** |
+| AC-02 | 单包收发无丢包 | `TC-NFR-001`、`TC-E2E-001` | 连续 ≥1000 包无丢包、无乱序 | 60 秒 10,201 包与 **30 分钟 306,001 包**均 `lost=0`、`out_of_order=0`、`bad=0`；另显示端 69 秒 169.9 pkt/s 丢包率 `0.0%` | **通过** |
 | AC-03 | `0x3002` 状态频率 | `TC-E2E-008` | 默认 50 Hz，支持 10 Hz 可配 | 50 Hz 档：10 s 实收 **500 包**（60 s 均频 **50.02 Hz**）；10 Hz 档：10 s 实收 **101 包**（**10.10 Hz**），均为 200 B | **通过** |
 | AC-04 | 单包延迟 | `TC-NFR-002` | 阈值待教师书面确认 | 500 包本地 UDP 指令 RTT（miss=0）：**min 0.049 ms / mean 0.089 ms / P95 0.158 ms / max 0.926 ms**；显示端 `age_ms`：**均值 29.7 ms / P95 52.0 ms / 最大 59.0 ms** | **阶段已测（阈值待定）** |
 | AC-05 | 长时间运行内存稳定 | `TC-NFR-003` | 30 分钟无持续增长与崩溃 | 连续 **30 分钟（1800.02 s）** 61 点采样：实收 **306,001 包**零丢包零乱序，`WorkingSet` 17,468→17,612 KB（后 18.5 分钟恒定）、`Private` 2,532→2,436 KB（Δ −96 KB）、`Handles` 228→225，无泄漏且结束后 `0xF001` 正常响应；附 20 目标 30 s（250 pkt/s，7,501 包）零丢包 | **通过** |
@@ -173,11 +173,11 @@ flowchart TB
 
 | 角色 | 职责定位 | 主责目录 / 模块 | 建议贡献度 | 已合入核心产出 |
 |---|---|---|---|---|
-| A | 架构与协议负责人 | `libs/protocol/`、`ieye_a/`、`CMakeLists.txt`、`.github/`、`tools/` | 20% | 共享协议库（65 项自测）、`ieye_a/`（336 断言 + 重发通道）、双库统一与 `IEYE_A_CROSS_CHECK`、双作业 CI、`tools/probe.py` |
+| A | 架构与协议负责人 | `libs/protocol/`、`ieye_a/`、`workbench/`、`CMakeLists.txt`、`.github/`、`tools/` | 20% | 共享协议库（65 项自测）、`ieye_a/`（344 断言 + 重发通道与边界防护）、双库统一与 `IEYE_A_CROSS_CHECK`、双作业 CI、`workbench/`、`tools/probe.py` |
 | B | 仿真雷达与威胁负责人 | `sim/` | 20% | `radar_sim` 全功能状态机/去重/主动上报/静默区/位置/IP、威胁排序 V0.1、`LiveStrikeBackend` 与 `radar_strike_live` 真态势联调、2 组单测 |
 | C | 显示端负责人 | `display/` | 19% | `radar_display` PPI 圆盘/目标表/状态条/断链与丢包监测、34 倍渲染优化、`display/HANDOFF.md` 与 `PERF.md`、2 组单测 |
 | D | 指挥配置端负责人 | `console/` | 21% | `radar_cfg` Qt 窗口 + CLI + 参数管理/三列比对/离线仿真/日志查询、真 UDP `live_link` 与 `0x2081`、9 组单测、`demo.cmake` 17 步演示与 `HANDOFF.md`/`TEST_REPORT.md` |
-| E | 交互、测试与文档负责人 | `ui/strike/`、`docs/`、测试与验收 | 20% | 任务 7 目标打击控制台 `ui/strike/`（`IStrikeBackend`/`StrikeWidget`/23 项单测，已接入真态势联调）、91 条测试用例与全链路 E2E/NFR 实测归档、验收记录、四端演示脚本、项目报告、用户手册、变更记录与构建文档维护 |
+| E | 交互、测试与文档负责人 | `ui/strike/`、`docs/`、测试与验收 | 20% | 任务 7 目标打击控制台 `ui/strike/`（`IStrikeBackend`/`StrikeWidget`/81+24 项单测，已接入真态势与工作台）、91 条用例与 30 分钟长跑实测归档、全套 13 份课程交付文档维护 |
 
 > 贡献度表决口径（站会出勤 + Git 提交与 PR 记录 + 模块交付）及 ≥2/3 成员签字表决结果将在结课提交前完成留痕。
 
@@ -189,7 +189,7 @@ flowchart TB
 
 1. **契约先行 + 编译期跨库断言**：通过 `pack(1)`、`static_assert`、两套黄金报文及 `IEYE_A_CROSS_CHECK`，在编译期彻底消除双协议分叉（`DEF-005`），五人多分支合入 `main` 后零协议错位。**经验教训**：多成员并行开发时切忌出现两份独立手写的结构体副本；哪怕出于教学实验需要并行实现，也必须尽快用编译期跨库断言将其锁死为单一契约。
 2. **测试前移与缺陷闭环**：E 侧早期 E2E 自动化测试精准复现了 `DEF-002`（跨 `msg_id` 误去重），PR 评审阶段拦截了 `DEF-005`（双协议分叉）与 `DEF-007`（脚本个人路径硬编码），推动 PR #11/#12/#24 迅速根治。**经验教训**：把自动化脚本和评审清单前移到 S2/S3，比冲刺期肉眼联调排错效率高出一个数量级。
-3. **无头核心库 + 双作业 CI**：将核心业务逻辑与 Qt Widgets 解耦，使 17 组测试 7 秒级完成全量回归，同时在 CI 中统一锁定 Qt 5.15.2 基线（`CR-006`），大幅降低冲刺期合并翻车风险。
+3. **无头核心库 + 双作业 CI**：将核心业务逻辑与 Qt Widgets 解耦，使 18 组测试 7.7 秒内完成全量回归，同时在 CI 中统一锁定 Qt 5.15.2 基线（`CR-006`），大幅降低冲刺期合并翻车风险。
 4. **性能与高频 UI 的数据驱动优化**：显示端通过 `--stats` 量化定位 `QConicalGradient` 瓶颈，5 步迭代将单帧耗时从 215 ms 降至 6.36 ms（34 倍提速）；打击端在 PR #30 中通过“表格原地更新 + 卡片状态指纹比对”根治了 200 ms 高频态势刷新导致的滚动条闪烁。**经验教训**：高频实时系统绝不能在定时器里盲目清空重建 UI 控件，必须做节流与增量更新。
 5. **产品形态双轨思维**：在保持四端独立进程协议解耦（便于抓包、排错、单测）的同时，增设单窗口一体化综合工作台（`radar_workbench`）面向操作员隐藏底层报文/端口细节，既保住了工程清晰度，又显著提升了答辩展示体验。
 

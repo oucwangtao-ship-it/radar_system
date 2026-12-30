@@ -1,6 +1,6 @@
 # 目标打击界面与交互设计规范（任务 7）
 
-> 版本：v1.0（2026-12-30，基于 `origin/main` 基线 `d1c1d88`，同步 PR #8/#25/#26/#28/#30 实际落地） 主责：E（交互与测试）
+> 版本：v1.1（2026-12-30，基于 `origin/main` 基线 `1b2ad95`，同步 PR #8/#25/#26/#28/#30/#36 与 `strike_widget_unit`） 主责：E（交互与测试）
 > 协同接口：B（`sim/threat_ranking`、`LiveStrikeBackend`）、C（`display/` 态势联动）、D（`console/` 分组算法与指令）、A（`workbench/` 单窗口集成）
 > 对应实现：`ui/strike/`（`strike_logic`、`strike_ui_lib`、`radar_strike_ui.exe`，81 项逻辑单测 + 24 项控件回归单测全过），已链接至 `radar_strike_live.exe` 与 `radar_workbench.exe`
 > 对应测试用例：`docs/test-cases.md` 中 `TC-UI-005`、`TC-UI-006`、`TC-UI-007`、`TC-NFR-004`

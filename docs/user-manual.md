@@ -1,6 +1,6 @@
 # 反无人机雷达仿真—配置—显示系统 用户使用与部署手册
 
-> 版本：v1.2（2026-12-30，基于 `origin/main` `d1c1d88`，含 PR #1–#30 全量合入） 负责人：E
+> 版本：v1.3（2026-12-30，基于 `origin/main` `1b2ad95`，含 PR #1–#36 全量合入） 负责人：E
 > 适用协议：iEye 系列雷达与指挥中心通信协议 V1.00.07（统一口径：`0x1005` 75 B / `0x3001` 142 B / `0x3002` 200 B / `0x2081` 164 B）
 > 说明：本手册采用要求式环境描述，不包含个人绝对路径，适用于课程演示、一体化工作台运行、四端联调与回归验证。
 
@@ -27,7 +27,7 @@
 | 模块 | 目录 / 可执行文件 | 状态 | 说明 |
 |---|---|---|---|
 | 共享协议内核 | `libs/protocol/`（`test_protocol.exe`） | ✅ 完成 | 统一协议单一真源，65 项自测 + 16 项 `IEYE_A_CROSS_CHECK` 编译期跨库断言，零告警编译 |
-| 独立协议与重发库 | `ieye_a/`（`ieyea_test_*`） | ✅ 已接入根构建与 CI | 完整协议体与指挥端 1 s × 3 次重发状态机，`307 + 29` 断言随 `ctest` 运行 |
+| 独立协议与重发库 | `ieye_a/`（`ieyea_test_*`） | ✅ 已接入根构建与 CI | 完整协议体与指挥端 1 s × 3 次重发状态机，`312 + 32 = 344` 断言随 `ctest` 运行（含 PR #36 空指针/未知校验/时钟回拨防护） |
 | 一体化综合工作台 | `workbench/`（`radar_workbench.exe`） | ✅ 完成 | 单窗口融合显示态势、任务配置与打击指挥；进程内封装仿真回环、隐藏内部报文/端口细节，左侧正式 PPI 直接联动打击详情 |
 | 雷达仿真器 | `sim/`（`radar_sim.exe`） | ✅ 完成 | 状态机、三元组 3 s 去重、50/10 Hz `0x3002`、12 批 `0x3001`、`--dest-port2` 双路分发、静默区/位置/IP 配置、双写日志 |
 | 指挥中心显示端 | `display/`（`radar_display.exe`） | ✅ 完成 | 31 fps PPI 扫描圆盘、目标列表（含威胁评分）、8 段状态条、断链与丢包监测、`--stats` 性能统计 |
@@ -71,7 +71,7 @@ ctest --test-dir build -C Debug --output-on-failure
 
 - 预期判定：`test_protocol.exe` 输出 `通过 65 项，失败 0 项` / `协议内核自测：全部通过`；`ctest` 3/3 通过（`protocol` + `ieyea_protocol_unit` + `ieyea_retry_unit`）。
 
-### 2.3 场景 B：全量构建四端应用并跑全量 17 组测试（需要 Qt 5.15+）
+### 2.3 场景 B：全量构建四端应用并跑全量 18 组测试（需要 Qt 5.15+）
 
 ```powershell
 cmake -S . -B build -A x64 -DRADAR_WITH_APPS=ON -DCMAKE_PREFIX_PATH="<你的 Qt 5.15 套件根目录>"
@@ -81,7 +81,7 @@ $env:PATH = "<你的 Qt 5.15 套件根目录>\bin;" + $env:PATH
 ctest --test-dir build -C Debug --output-on-failure
 ```
 
-- 预期判定：`100% tests passed, 0 tests failed out of 17`。
+- 预期判定：`100% tests passed, 0 tests failed out of 18`。
 - `<你的 Qt 5.15 套件根目录>` 可通过 `qmake -query QT_INSTALL_PREFIX` 查询。
 - 若使用 Ninja 单配置生成器，可执行文件路径去掉 `Debug\` 一层。
 
@@ -169,7 +169,7 @@ python tools\probe.py listen --port 0x1889 --seconds 10        # 抓取 10 s 主
 | 现象 | 原因 | 解决方法 |
 |---|---|---|
 | CMake 报错找不到 `Qt5 5.15` | 未指定 `CMAKE_PREFIX_PATH` 或本机 Qt 版本低于 5.15 | 传入 `-DCMAKE_PREFIX_PATH="<Qt5.15根目录>"`；仅跑协议测试改传 `-DRADAR_WITH_APPS=OFF` |
-| 启动 exe 提示缺少 `Qt5Core*.dll` / `Qt5Widgets*.dll` | Qt `bin` 目录未加入当前终端 `PATH` | 执行 `$env:PATH = "<Qt5.15根目录>\bin;" + $env:PATH`（或用 `run_demo.bat` 前设置 `$env:QT_BIN`）后重试 |
+| 启动 exe 提示缺少 `Qt5Core*.dll` / `Qt5Widgets*.dll` | Qt `bin` 目录未加入当前终端 `PATH`，或未部署运行库 | 命令行启动前执行 `$env:PATH = "<Qt5.15根目录>\bin;" + $env:PATH`；如需直接双击启动或打包交付，在 exe 所在目录运行 `windeployqt --debug <目标exe>`（Release 包用 `--release`）自动补齐 Qt 运行库 |
 | `radar_display` 与 `radar_strike_live` 同时启动时后者收不到航迹 | 未给仿真器指定副上报端口或打击端未切端口 | 仿真器加 `--dest-port2 6282`，打击端传 `-p 6282`（`run_demo.bat` 已默认配置好）；或直接改用 `radar_workbench.exe` |
 | 端口 `6280` 绑定失败 | 已有残留仿真器进程或已打开 `radar_workbench.exe` | 关闭残留进程（工作台与四端脚本勿同时启动），或改用 `-p 16280` 启动 |
 | 终端中文乱码 | Windows 控制台默认非 UTF-8 | 执行 `chcp 65001` |

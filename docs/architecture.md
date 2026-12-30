@@ -1,6 +1,6 @@
 # 总体设计说明书
 
-> 版本：v1.0（2026-12-30，基于 `origin/main` 基线 `d1c1d88`）
+> 版本：v1.1（2026-12-30，基于 `origin/main` 基线 `1b2ad95`，含 PR #1–#36）
 > 依据：`docs/requirements.md`、`docs/data-dictionary.md`、`CMakeLists.txt`
 > 涵盖：系统分层架构、双形态部署拓扑、模块与接口契约、线程与性能设计、**任务 5 威胁排序与任务 6 打击分组算法设计**、容错与安全机制。
 
@@ -35,7 +35,7 @@ flowchart TB
 
     subgraph L1["共享协议契约层（唯一允许操作字节）"]
         PROTO["libs/protocol (65 项契约自测)"]
-        IEYEA["ieye_a (307 协议 + 29 重发断言)"]
+        IEYEA["ieye_a (312 协议 + 32 重发断言)"]
     end
 
     WB --> DISP_APP & SIM_CORE & CFG_CORE & UI_APP
@@ -53,7 +53,7 @@ flowchart TB
 | 目录 | 归属 | 产出库 / 可执行文件 | 核心职责 |
 |---|---|---|---|
 | `libs/protocol/` | A | `proto`、`test_protocol` | 统一帧头、校验（和校验/CRC-16）、编解码、载荷结构体与 65 项自测 |
-| `ieye_a/` | A | `ieye_protocol`、`ieyea_*_unit` | 成员 A 协议库与 `CommandChannel` 超时重发状态机（336 断言） |
+| `ieye_a/` | A | `ieye_protocol`、`ieyea_*_unit` | 成员 A 协议库与 `CommandChannel` 超时重发状态机（344 断言，含 PR #36 空指针/未知校验/时钟回拨保护） |
 | `sim/` | B | `radar_sim_core`、`radar_sim`、`radar_strike_live` | 雷达状态机、目标运动模型、双路主动上报、威胁排序 V0.1、真态势打击适配 |
 | `display/` | C | `display_core`、`radar_display` | 独立收包线程、航迹老化聚合、丢包/断链监测、圆形 PPI 与状态条渲染 |
 | `console/` | D | `cfg_core`、`radar_cfg` | 位置/网络/静默区本地管理、三列比对、离线/真 UDP 链路、配置导入导出、日志检索 |
