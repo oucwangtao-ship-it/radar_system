@@ -636,15 +636,15 @@ void StrikeWidget::refreshTopBar() {
 
     if (radar_online_) {
         setDotColor(radar_state_dot_, QStringLiteral("#2DA46F"));
-        radar_state_label_->setText(QStringLiteral("搜索 0x14"));
+        radar_state_label_->setText(QStringLiteral("搜索中"));
         setDotColor(link_dot_, QStringLiteral("#2DA46F"));
-        link_label_->setText(QStringLiteral("正常 50 Hz"));
+        link_label_->setText(QStringLiteral("数据正常"));
         link_label_->setStyleSheet(QStringLiteral("color:#6FD4A4; font-weight:600; font-size:12px;"));
     } else {
         setDotColor(radar_state_dot_, QStringLiteral("#D14B4B"));
         radar_state_label_->setText(QStringLiteral("离线"));
         setDotColor(link_dot_, QStringLiteral("#D14B4B"));
-        link_label_->setText(QStringLiteral("断链（>3s）"));
+        link_label_->setText(QStringLiteral("数据中断"));
         link_label_->setStyleSheet(QStringLiteral("color:#F28B82; font-weight:600; font-size:12px;"));
     }
 }
