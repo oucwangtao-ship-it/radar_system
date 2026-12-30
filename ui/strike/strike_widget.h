@@ -33,6 +33,10 @@ public:
     void setTargets(const std::vector<ThreatScoredTarget>& targets);
     void setRadarOnline(bool online);
 
+    // 综合工作台已有正式 PPI：隐藏内置占位小 PPI，并允许外部 PPI 点击联动选中
+    void setEmbeddedPpiVisible(bool visible);
+    void selectTrack(uint16_t trackId);
+
 private slots:
     void onFilterChanged();
     void onSelectHighThreat();
@@ -96,6 +100,7 @@ private:
     QPushButton* sim_lost_btn_      = nullptr;
 
     // 左栏控件（PPI + 目标表）
+    QWidget*        ppiPane_        = nullptr;
     RadarPpiWidget* ppi_widget_     = nullptr;
     QComboBox*      range_combo_    = nullptr;
     QPushButton*    filter_all_btn_ = nullptr;

@@ -59,7 +59,7 @@ void RadarPpiWidget::setRadarOnline(bool online) {
 }
 
 void RadarPpiWidget::advanceSweep() {
-    if (!radar_online_) return;
+    if (!radar_online_ || !isVisible()) return;
     sweep_deg_ += 2.4;  // 约 5 秒一圈（12 rpm）
     if (sweep_deg_ >= 360.0) sweep_deg_ -= 360.0;
     update();
