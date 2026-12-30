@@ -160,6 +160,21 @@ int main(int argc, char** argv) {
         const auto first = history->item(0, 0);
         CHECK(QMetaObject::invokeMethod(timer, "timeout"));
         CHECK(scroll->value() == 1 && first == history->item(0, 0));
+        // 新日志插入后，首行和选中项仍对应原来的记录。
+        auto clear = window.findChild<QPushButton*>("clearFilters");
+        CHECK(clear);
+        radar::cfg::ConsoleService writer;
+        writer.logLive("selected-entry");
+        writer.logLive("anchor-entry");
+        writer.logLive("newest-entry");
+        clear->click();
+        history->setCurrentCell(2, 3);
+        scroll->setValue(1);
+        writer.logLive("inserted-entry");
+        clear->click();
+        CHECK(scroll->value() == 2 && history->item(2, 3)->text().contains("anchor-entry"));
+        CHECK(history->currentRow() == 3 && history->currentColumn() == 3);
+        CHECK(history->currentItem()->text().contains("selected-entry"));
         field(3)->setText("0");
         save->click();
         CHECK(feedback->text().contains("端口"));
@@ -196,7 +211,6 @@ int main(int argc, char** argv) {
         level->setCurrentText("ERROR");
         CHECK(history->rowCount() == 1 && history->item(0, 3)->text().contains("timeout"));
         auto output = window.findChild<QPushButton*>("exportLog");
-        auto clear = window.findChild<QPushButton*>("clearFilters");
         auto keyword = window.findChild<QLineEdit*>("keyword");
         CHECK(output && clear && keyword && output->isEnabled());
         output->click();

@@ -488,9 +488,16 @@ void ConfigWindow::refreshHistory() {
             if (i == 1 && it->level == "WARN") cell->setForeground(QColor("#ffbf65"));
             if (i == 1 && it->level == "INFO") cell->setForeground(QColor("#50d3ed"));
         }
-        if (!anchor.isEmpty() && rowText(row) == anchor &&
+        // 逐列匹配，避免 Qt 5.15 的 QStringList 比较依赖旧版 MSVC 迭代器。
+        const auto matches = [&values](const QStringList& fields) {
+            if (fields.size() != 4) return false;
+            for (int i = 0; i < 4; ++i)
+                if (fields.at(i) != values[i]) return false;
+            return true;
+        };
+        if (matches(anchor) &&
             (nextOffset < 0 || qAbs(row - offset) < qAbs(nextOffset - offset))) nextOffset = row;
-        if (!selection.isEmpty() && rowText(row) == selection &&
+        if (matches(selection) &&
             (nextSelected < 0 || qAbs(row - selected) < qAbs(nextSelected - selected))) nextSelected = row;
     }
     if (selected >= 0 && nextSelected != selected)
