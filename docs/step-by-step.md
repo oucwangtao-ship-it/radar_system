@@ -80,7 +80,7 @@ cmake --build build --config Debug
 > VS 多配置生成器的可执行文件比单配置生成器**多一层 `Debug\`**：
 > 是 `build\libs\protocol\Debug\test_protocol.exe`，不是 `build\libs\protocol\test_protocol.exe`。
 
-看到 `通过 65 项，失败 0 项`（以及全量 `ctest` 17/17 通过）才算环境通了。
+看到 `通过 65 项，失败 0 项`（以及全量 `ctest` 18/18 通过）才算环境通了。
 
 ---
 
@@ -454,10 +454,10 @@ for (auto& t : sortedTracks)
 |---|---|---|
 | 1 环境 | ✅ 已验证 | VS2019/2022 + CMake ≥ 3.20 + Qt 5.15 已跑通（双作业 CI 就绪） |
 | 2 骨架 | ✅ | `radar_system/`（`libs/protocol`、`ieye_a`、`sim`、`console`、`display`、`ui/strike`、`workbench`） |
-| 3 协议内核 | ✅ 65 项测试全过 + `ieye_a` 336 断言 | `libs/protocol/`、`ieye_a/`（含 `IEYE_A_CROSS_CHECK`，零编译告警） |
-| 4 UDP 收发 | ✅ 已实测 10,201 包零丢包 | `sim/`、`console/live_link`、`display/net`、`tools/probe.py` |
+| 3 协议内核 | ✅ 65 项测试全过 + `ieye_a` 344 断言 | `libs/protocol/`、`ieye_a/`（含 `IEYE_A_CROSS_CHECK` 与 PR #36 边界防护，零编译告警） |
+| 4 UDP 收发 | ✅ 30 分钟实测 306,001 包零丢包（附 20 目标 250 pkt/s） | `sim/`、`console/live_link`、`display/net`、`tools/probe.py` |
 | 5 仿真器 | ✅ 全功能闭环 | `sim/`（`radar_sim.exe`，50/10 Hz `0x3002` + 12 批 `0x3001` + `--dest-port2` 双路分发 + 静默区/位置/IP） |
 | 6 配置端 | ✅ 深色 Qt/CLI + 真 UDP 链路 | `console/`（`radar_cfg.exe`、`--gui --remote`、参数回读/断链告警/JSON 导入导出 + 9 组 `ctest` + 17 步 `demo.cmake`） |
 | 7 显示端 | ✅ 31 fps 稳态 PPI | `display/`（`radar_display.exe` + `HANDOFF.md` + `PERF.md` + 2 组单测） |
-| 8 高级任务 | ✅ 代码与单测全过 | `sim/threat_ranking`、`sim/radar_strike_live`、`ui/strike/`（23 项逻辑单测） |
+| 8 高级任务 | ✅ 代码与单测全过 | `sim/threat_ranking`、`sim/radar_strike_live`、`ui/strike/`（81 项逻辑单测 + 24 项控件回归单测） |
 | 9 综合工作台 | ✅ 单窗口融合就绪 | `workbench/`（`radar_workbench.exe`，融合显示/配置/打击，左侧正式 PPI 联动）与 `run_demo.bat` 四端一键启动 |

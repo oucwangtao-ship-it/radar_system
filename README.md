@@ -2,15 +2,15 @@
 
 软件工程课程实践项目 3：反无人机软件系统原型（Qt 5 + C++17）。
 
-当前进度（基线 `d1c1d88`，PR #1–#30 全量合入）：
+当前进度（基线 `1b2ad95` + 本地 `ui/strike` 补强，PR #1–#36 全量合入）：
 
-- **协议层 `libs/protocol/` + `ieye_a/`**：已完成并统一二进制口径（`0x1005` 75 B / `0x3001` 142 B / `0x3002` 200 B / `0x2081` 164 B），启用 `IEYE_A_CROSS_CHECK` 16 项编译期跨库断言，并消除 MSVC `/W4` `C4127` 告警；`test_protocol` **65 项全过**，`ieye_a` 336 断言已纳入根构建与 CI
+- **协议层 `libs/protocol/` + `ieye_a/`**：已完成并统一二进制口径（`0x1005` 75 B / `0x3001` 142 B / `0x3002` 200 B / `0x2081` 164 B），启用 `IEYE_A_CROSS_CHECK` 16 项编译期跨库断言，并消除 MSVC `/W4` `C4127` 告警；PR #36 补齐 `ieye_a` 空指针/短包、未知校验模式拒绝与时钟回拨保护；`test_protocol` **65 项全过**，`ieye_a` **344 项断言（312 + 32）**已纳入根构建与 CI
 - **仿真器 `sim/`**：已完成状态机、三元组 3 s 去重、`0x3002`（50/10 Hz）与 `0x3001`（12 批）主动上报、`--dest-port2` 双路分发（同时发显示端与打击端）、静默区/位置/IP 配置、威胁排序 V0.1 与真态势打击入口 `radar_strike_live`
 - **显示端 `display/`**：已完成 PPI 圆盘（31 fps / 单帧 6.36 ms）、目标列表、8 段状态条、断链告警与 2 组单测
 - **配置端 `console/`**：已完成深色 Qt 窗口（`--gui --remote`）+ CLI、参数校验/回读/比对、断链告警、JSON 配置导入导出、真 UDP `live_link`（1 s × 3 重发、`0x1005` 75 B 与 `0x2081`）、9 组测试与 17 步 `demo.cmake`
-- **打击界面 `ui/strike/`**：已完成任务 7 目标打击控制台（`IStrikeBackend` / `StrikeWidget` / 共享深色样式 `strike_style.h` / 二次确认 / `strike_audit.log` / 23 项逻辑单测），PR #30 修复确认框 `?` 图标、深色 QSS、高频刷新滚动闪烁及窄窗截断，支持独立运行、真态势 `radar_strike_live` 与综合工作台复用
+- **打击界面 `ui/strike/`**：已完成任务 7 目标打击控制台（`IStrikeBackend` / `StrikeWidget` / 共享深色样式 `strike_style.h` / 二次确认 / `strike_audit.log` / 81 项逻辑单测 + 24 项控件回归单测），PR #30 及后续补强修复确认框 `?` 图标、深色 QSS、高频刷新滚动闪烁、窄窗截断与隐藏 PPI 定时器空转，支持独立运行、真态势 `radar_strike_live` 与综合工作台复用
 - **一体化综合工作台 `workbench/`**：已完成单窗口 `radar_workbench.exe`，进程内封装仿真内核与回环分发，融合显示态势、任务配置与打击指挥，统一由左侧正式 PPI 联动打击页并向操作员隐藏端口/报文/重发细节
-- **全量回归**：全工程零告警编译通过，`ctest` **17/17 全部通过**，双作业 GitHub Actions CI 已就绪
+- **全量回归**：全工程零告警编译通过，`ctest` **18/18 全部通过**，双作业 GitHub Actions CI 已就绪
 
 ## 环境要求
 
@@ -48,7 +48,7 @@ ctest --test-dir build -C Debug --output-on-failure
 > 注意 `Debug\` 这一层：VS 多配置生成器的产物在 `build\libs\protocol\Debug\` 下；
 > 用 Ninja 这类单配置生成器则在 `build\libs\protocol\` 下。
 
-### 全量构建四端应用与 17 组测试（需要 Qt 5.15+）
+### 全量构建四端应用与 18 组测试（需要 Qt 5.15+）
 
 ```powershell
 cmake -S . -B build -A x64 -DRADAR_WITH_APPS=ON -DCMAKE_PREFIX_PATH="<你的 Qt 5.15 安装路径>"
@@ -58,7 +58,7 @@ $env:PATH = "<你的 Qt 5.15 安装路径>\bin;" + $env:PATH
 ctest --test-dir build -C Debug --output-on-failure
 ```
 
-`CMAKE_PREFIX_PATH` 指向 Qt 套件根目录（即 `qmake -query QT_INSTALL_PREFIX` 的输出）。期望 `ctest` 输出 `100% tests passed, 0 tests failed out of 17`。
+`CMAKE_PREFIX_PATH` 指向 Qt 套件根目录（即 `qmake -query QT_INSTALL_PREFIX` 的输出）。期望 `ctest` 输出 `100% tests passed, 0 tests failed out of 18`。
 
 ### 启动运行与联调
 
@@ -100,11 +100,11 @@ $env:PATH = "<你的 Qt 5.15 安装路径>\bin;" + $env:PATH
 
 ```
 libs/protocol/      三端共用的协议库（帧头 / 校验 / 编解码 / 载荷结构，65 项自测 + 跨库断言）
-ieye_a/             成员 A 协议库与超时重发通道（已接入根构建与 CI，336 项断言）
+ieye_a/             成员 A 协议库与超时重发通道（已接入根构建与 CI，344 项断言：312 协议 + 32 重发）
 sim/                雷达仿真器 + 威胁排序 V0.1 + 真态势打击联调入口（B 负责）
 display/            指挥中心 PPI 显示端（C 负责，含 HANDOFF.md / PERF.md 与 2 组单测）
 console/            指挥配置端 Qt/CLI + 真 UDP live_link（D 负责，含 HANDOFF.md / TEST_REPORT.md / 9 组测试）
-ui/strike/          任务 7 目标打击控制台（E 负责，含 IStrikeBackend / StrikeWidget / strike_style.h / 23 项逻辑单测）
+ui/strike/          任务 7 目标打击控制台（E 负责，含 IStrikeBackend / StrikeWidget / strike_style.h / 81 项逻辑单测 + 24 项控件回归单测）
 workbench/          一体化综合工作台 radar_workbench（单窗口融合显示/配置/打击，左侧正式 PPI 联动）
 run_demo.bat        四端独立进程一键启动脚本（纯 ASCII，自动探测 QT_BIN / QT_ROOT_DIR / PATH）
 tools/

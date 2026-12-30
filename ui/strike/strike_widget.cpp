@@ -140,6 +140,9 @@ void StrikeWidget::setEmbeddedPpiVisible(bool visible) {
     if (ppiPane_ != nullptr) ppiPane_->setVisible(visible);
     if (ppi_widget_ != nullptr) ppi_widget_->setVisible(visible);
     if (sim_tag_label_ != nullptr) sim_tag_label_->setVisible(visible);
+    for (auto* btn : findChildren<QPushButton*>(QStringLiteral("SimToggleBtn"))) {
+        btn->setVisible(visible);
+    }
     if (target_table_ != nullptr) {
         // 嵌进综合工作台半屏时隐藏“距离/速度”列（左侧态势表与右侧卡片已完整展示），避免挤出批号/勾选列与横向滚动条
         target_table_->setColumnHidden(3, compact_table_);

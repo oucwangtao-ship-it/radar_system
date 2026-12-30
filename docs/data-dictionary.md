@@ -1,6 +1,6 @@
 # 协议解读与全局数据字典
 
-> 版本：v1.0（2026-12-30，基于 `origin/main` 基线 `d1c1d88`）
+> 版本：v1.1（2026-12-30，基于 `origin/main` 基线 `1b2ad95`，含 PR #1–#36）
 > 协议依据：《iEye 系列雷达与指挥中心通信协议 V1.00.07（教学版 阶段 E）》
 > 维护：A（协议契约裁决）、E（全局文档同步）；配置端本地文件与日志细则另见 `console/DATA_DICTIONARY.md`。
 > 单一真源：`libs/protocol/include/protocol/{frame,messages,checksum,codec}.h` 与 `ieye_a/protocol.h`（编译期通过 `IEYE_A_CROSS_CHECK` 16 项 `static_assert` 强制锁死字节布局）。
@@ -201,7 +201,7 @@
 
 ## 7. 协议原文矛盾与本项目裁决速查
 
-完整变更记录见 `docs/change-log.md`（`CR-001`–`CR-019`）：
+完整变更记录见 `docs/change-log.md`（`CR-001`–`CR-021`）：
 1. `0x3002` 频率 50 Hz vs 10 Hz → 默认 50 Hz，支持 `-r 10` 配置（`CR-001`）。
 2. 和校验 vs CRC-16/MODBUS → 均实现并按帧头 `checksum_mode` 动态切换（`CR-002`）。
 3. `0x3001` 单航迹 vs 多目标 → 严格单包单航迹 142 B，多目标分包上报、显示端按 `track_id` 聚合（`CR-003`）。

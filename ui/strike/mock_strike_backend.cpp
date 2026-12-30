@@ -8,9 +8,32 @@ namespace radar::ui {
 
 namespace {
 
+// 与 sim/threat_ranking.cpp 保持同一四维线性归一化加权口径（35 / 25 / 25 / 15，满分 100）
+constexpr double kMockMaxRange   = 35.0;
+constexpr double kMockMaxSpeed   = 25.0;
+constexpr double kMockMaxHeading = 25.0;
+constexpr double kMockMaxAlt     = 15.0;
+constexpr double kMockRangeRefM  = 15000.0;
+constexpr double kMockSpeedRef   = 60.0;
+constexpr double kMockAltRefM    = 1000.0;
+
+double approachAngleDeg(float azimuthDeg, float courseDeg) {
+    const double toRadarDeg = std::fmod(static_cast<double>(azimuthDeg) + 180.0, 360.0);
+    double diff = std::fmod(static_cast<double>(courseDeg) - toRadarDeg, 360.0);
+    if (diff < 0.0) diff += 360.0;
+    return diff > 180.0 ? 360.0 - diff : diff;
+}
+
+double clamp01(double v) {
+    return std::clamp(v, 0.0, 1.0);
+}
+
+double round1(double v) {
+    return std::round(v * 10.0) / 10.0;
+}
+
 ThreatScoredTarget makeTarget(uint16_t id, uint8_t type, float rangeM, float azDeg,
-                              float speedMps, float altM, float headingDeg,
-                              double sRange, double sSpeed, double sHeading, double sAlt) {
+                              float speedMps, float altM, float headingDeg) {
     ThreatScoredTarget t;
     t.track_id      = id;
     t.target_type   = type;
@@ -19,11 +42,11 @@ ThreatScoredTarget makeTarget(uint16_t id, uint8_t type, float rangeM, float azD
     t.speed_mps     = speedMps;
     t.alt_m         = altM;
     t.heading_deg   = headingDeg;
-    t.score_range   = sRange;
-    t.score_speed   = sSpeed;
-    t.score_heading = sHeading;
-    t.score_alt     = sAlt;
-    t.score_total   = std::round((sRange + sSpeed + sHeading + sAlt) * 10.0) / 10.0;
+    t.score_range   = round1(kMockMaxRange * clamp01(1.0 - static_cast<double>(rangeM) / kMockRangeRefM));
+    t.score_speed   = round1(kMockMaxSpeed * clamp01(static_cast<double>(speedMps) / kMockSpeedRef));
+    t.score_heading = round1(kMockMaxHeading * (1.0 - approachAngleDeg(azDeg, headingDeg) / 180.0));
+    t.score_alt     = round1(kMockMaxAlt * clamp01(1.0 - static_cast<double>(altM) / kMockAltRefM));
+    t.score_total   = round1(t.score_range + t.score_speed + t.score_heading + t.score_alt);
     t.alive         = true;
     return t;
 }
@@ -31,15 +54,16 @@ ThreatScoredTarget makeTarget(uint16_t id, uint8_t type, float rangeM, float azD
 }  // namespace
 
 std::vector<ThreatScoredTarget> MockStrikeBackend::loadScenarioTargets() const {
+    // 8 批确定性演示目标（3 高 / 3 中 / 2 低），四维评分与 sim/threat_ranking.cpp 完全同源
     std::vector<ThreatScoredTarget> list = {
-        makeTarget(1001, kTargetRotor,   1180.0f,  38.5f, 27.4f, 115.0f, 214.0f, 34.0, 22.0, 23.5, 13.0),
-        makeTarget(1004, kTargetFixed,   1640.0f, 112.0f, 36.8f, 180.0f, 290.0f, 30.5, 24.5, 21.0, 11.5),
-        makeTarget(1008, kTargetRotor,   2050.0f, 316.2f, 24.0f,  95.0f, 132.0f, 27.5, 19.0, 20.5, 14.0),
-        makeTarget(1007, kTargetRotor,   2890.0f,  74.4f, 19.5f, 230.0f, 250.0f, 22.0, 16.0, 16.5,  9.5),
-        makeTarget(1011, kTargetFixed,   3420.0f, 198.6f, 29.2f, 310.0f,  25.0f, 19.0, 20.5, 14.0,  7.5),
-        makeTarget(1003, kTargetHeli,    4680.0f, 265.0f, 41.0f, 460.0f,  88.0f, 14.5, 18.0, 12.0,  5.5),
-        makeTarget(1002, kTargetUnknown, 5820.0f, 152.3f, 14.2f, 390.0f, 175.0f, 10.5, 10.0,  8.5,  6.0),
-        makeTarget(1015, kTargetCivil,   8950.0f,  15.8f, 68.0f, 920.0f,  92.0f,  5.0,  6.0,  3.5,  2.5),
+        makeTarget(1001, kTargetRotor,    1180.0f,  38.5f, 52.0f, 115.0f, 218.5f),
+        makeTarget(1004, kTargetFixed,    1640.0f, 112.0f, 48.0f, 180.0f, 292.0f),
+        makeTarget(1008, kTargetRotor,    2050.0f, 316.2f, 40.0f,  95.0f, 136.2f),
+        makeTarget(1007, kTargetRotor,    2890.0f,  74.4f, 30.0f, 230.0f, 220.0f),
+        makeTarget(1011, kTargetFixed,    3420.0f, 198.6f, 28.0f, 310.0f,  70.0f),
+        makeTarget(1003, kTargetHeli,     4680.0f, 265.0f, 35.0f, 460.0f, 180.0f),
+        makeTarget(1002, kTargetUnknown,  5820.0f, 152.3f, 14.2f, 390.0f, 150.0f),
+        makeTarget(1015, kTargetCivil,   11500.0f,  15.8f, 20.0f, 920.0f,  15.8f),
     };
 
     std::sort(list.begin(), list.end(),
