@@ -13,6 +13,7 @@ class QLabel;
 class QPlainTextEdit;
 class QProgressBar;
 class QPushButton;
+class QScrollArea;
 class QTableWidget;
 class QVBoxLayout;
 
@@ -32,6 +33,7 @@ public:
     // 预留给 C/D 联调时外部注入实时目标与链路状态
     void setTargets(const std::vector<ThreatScoredTarget>& targets);
     void setRadarOnline(bool online);
+    void setRadarStateText(const QString& text);
 
     // 综合工作台已有正式 PPI：隐藏内置占位小 PPI，并允许外部 PPI 点击联动选中
     void setEmbeddedPpiVisible(bool visible);
@@ -88,7 +90,10 @@ private:
 
     bool     radar_online_      = true;
     bool     only_high_threat_  = false;
+    bool     compact_table_     = false;
     uint16_t selected_track_id_ = 0;
+    QString  radar_state_text_  = QStringLiteral("搜索中");
+    QString  unit_cards_sig_;
 
     // 顶部状态栏控件
     QLabel*      radar_state_dot_   = nullptr;
@@ -96,6 +101,7 @@ private:
     QLabel*      link_dot_          = nullptr;
     QLabel*      link_label_        = nullptr;
     QLabel*      active_cnt_label_  = nullptr;
+    QLabel*      sim_tag_label_     = nullptr;
     QPushButton* sim_link_btn_      = nullptr;
     QPushButton* sim_lost_btn_      = nullptr;
 
@@ -108,6 +114,7 @@ private:
     QTableWidget*   target_table_   = nullptr;
 
     // 中栏控件
+    QScrollArea* unit_scroll_area_  = nullptr;
     QVBoxLayout* unit_cards_layout_ = nullptr;
     QLabel*      unassigned_label_  = nullptr;
 

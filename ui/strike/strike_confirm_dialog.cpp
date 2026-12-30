@@ -14,6 +14,7 @@ StrikeConfirmDialog::StrikeConfirmDialog(const std::vector<ConfirmEntry>& entrie
                                          QWidget* parent)
     : QDialog(parent) {
     setWindowTitle(QStringLiteral("打击指令二次确认"));
+    setWindowFlag(Qt::WindowContextHelpButtonHint, false);
     setModal(true);
     setMinimumSize(620, 340);
     setObjectName(QStringLiteral("ConfirmDialog"));
@@ -34,14 +35,7 @@ StrikeConfirmDialog::StrikeConfirmDialog(const std::vector<ConfirmEntry>& entrie
         banner);
     title->setObjectName(QStringLiteral("ConfirmTitle"));
 
-    auto* subtitle = new QLabel(
-        QStringLiteral("打击模式：模拟下发。确认后将校验目标在线状态与链路状态，并同步记录操作审计。"),
-        banner);
-    subtitle->setObjectName(QStringLiteral("MutedLabel"));
-    subtitle->setWordWrap(true);
-
     bannerLay->addWidget(title);
-    bannerLay->addWidget(subtitle);
     root->addWidget(banner);
 
     // 待确认目标明细表
@@ -60,12 +54,13 @@ StrikeConfirmDialog::StrikeConfirmDialog(const std::vector<ConfirmEntry>& entrie
     table->setFocusPolicy(Qt::NoFocus);
     table->setShowGrid(false);
     table->setAlternatingRowColors(true);
-    table->horizontalHeader()->setStretchLastSection(true);
+    table->horizontalHeader()->setStretchLastSection(false);
     table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
     table->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
     table->horizontalHeader()->setSectionResizeMode(4, QHeaderView::ResizeToContents);
+    table->horizontalHeader()->setSectionResizeMode(5, QHeaderView::ResizeToContents);
 
     for (int i = 0; i < static_cast<int>(entries.size()); ++i) {
         const auto& e = entries[static_cast<std::size_t>(i)];
@@ -86,28 +81,24 @@ StrikeConfirmDialog::StrikeConfirmDialog(const std::vector<ConfirmEntry>& entrie
         table->setItem(i, 4, makeItem(QStringLiteral("%1°").arg(e.target.azimuth_deg, 5, 'f', 1),
                                       Qt::AlignVCenter | Qt::AlignRight));
         table->setItem(i, 5, makeItem(QStringLiteral("%1").arg(e.target.score_total, 0, 'f', 1),
-                                      Qt::AlignVCenter | Qt::AlignRight));
+                                      Qt::AlignVCenter | Qt::AlignCenter));
     }
     root->addWidget(table, 1);
 
-    // 底部按钮：默认焦点锁在“取消”
+    // 底部按钮：默认焦点锁在“取消”，两按钮尺寸完全一致
     auto* btnRow = new QHBoxLayout();
     btnRow->setSpacing(10);
-
-    auto* hint = new QLabel(QStringLiteral("安全保护：默认焦点位于“取消”，防止误触回车。"), this);
-    hint->setObjectName(QStringLiteral("MutedLabel"));
-    btnRow->addWidget(hint);
     btnRow->addStretch(1);
 
     auto* cancelBtn = new QPushButton(QStringLiteral("取消"), this);
     cancelBtn->setObjectName(QStringLiteral("SecondaryButton"));
-    cancelBtn->setMinimumWidth(96);
+    cancelBtn->setFixedSize(112, 36);
     cancelBtn->setDefault(true);
     cancelBtn->setAutoDefault(true);
 
     auto* confirmBtn = new QPushButton(QStringLiteral("确认下发"), this);
     confirmBtn->setObjectName(QStringLiteral("DangerButton"));
-    confirmBtn->setMinimumWidth(112);
+    confirmBtn->setFixedSize(112, 36);
     confirmBtn->setDefault(false);
     confirmBtn->setAutoDefault(false);
 

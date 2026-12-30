@@ -2,10 +2,12 @@
 
 #include <QConicalGradient>
 #include <QFont>
+#include <QHideEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPen>
+#include <QShowEvent>
 #include <QTimer>
 #include <algorithm>
 #include <cmath>
@@ -63,6 +65,20 @@ void RadarPpiWidget::advanceSweep() {
     sweep_deg_ += 2.4;  // 约 5 秒一圈（12 rpm）
     if (sweep_deg_ >= 360.0) sweep_deg_ -= 360.0;
     update();
+}
+
+void RadarPpiWidget::showEvent(QShowEvent* event) {
+    QWidget::showEvent(event);
+    if (sweep_timer_ && !sweep_timer_->isActive()) {
+        sweep_timer_->start();
+    }
+}
+
+void RadarPpiWidget::hideEvent(QHideEvent* event) {
+    if (sweep_timer_ && sweep_timer_->isActive()) {
+        sweep_timer_->stop();
+    }
+    QWidget::hideEvent(event);
 }
 
 QPointF RadarPpiWidget::polarToScreen(float rangeM, float azimuthDeg,

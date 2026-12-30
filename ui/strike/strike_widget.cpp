@@ -3,6 +3,7 @@
 #include "radar_ppi_widget.h"
 #include "strike_confirm_dialog.h"
 
+#include <QAbstractItemView>
 #include <QCheckBox>
 #include <QColor>
 #include <QComboBox>
@@ -10,16 +11,19 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QItemSelectionModel>
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QSplitter>
 #include <QTableWidget>
 #include <QTextCharFormat>
 #include <QTextCursor>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
 
@@ -83,8 +87,7 @@ StrikeWidget::StrikeWidget(std::unique_ptr<IStrikeBackend> backend,
 
     unit_combo_->clear();
     for (const auto& u : units_) {
-        unit_combo_->addItem(QStringLiteral("%1（上限 %2）").arg(u.name).arg(u.max_capacity),
-                             static_cast<int>(u.unit_id));
+        unit_combo_->addItem(u.name, static_cast<int>(u.unit_id));
     }
 
     if (!targets_.empty()) {
@@ -104,12 +107,49 @@ void StrikeWidget::setTargets(const std::vector<ThreatScoredTarget>& targets) {
                   if (a.score_total != b.score_total) return a.score_total > b.score_total;
                   return a.track_id < b.track_id;
               });
+
+    // 自动清理已消失或老化失效的未下发编组与勾选，防止实时态势下残留幽灵编组与无效待发计数
+    std::unordered_map<uint16_t, bool> aliveById;
+    aliveById.reserve(targets_.size());
+    for (const auto& t : targets_) {
+        aliveById[t.track_id] = t.alive;
+    }
+    for (auto it = checked_tracks_.begin(); it != checked_tracks_.end(); ) {
+        auto aliveIt = aliveById.find(it->first);
+        if (aliveIt == aliveById.end() || !aliveIt->second) {
+            it = checked_tracks_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (auto& a : assignments_) {
+        a.track_ids.erase(
+            std::remove_if(a.track_ids.begin(), a.track_ids.end(), [&](uint16_t tid) {
+                if (dispatched_tracks_[tid]) return false;
+                auto aliveIt = aliveById.find(tid);
+                return aliveIt == aliveById.end() || !aliveIt->second;
+            }),
+            a.track_ids.end());
+    }
+
     refreshAll();
 }
 
 void StrikeWidget::setEmbeddedPpiVisible(bool visible) {
+    compact_table_ = !visible;
     if (ppiPane_ != nullptr) ppiPane_->setVisible(visible);
     if (ppi_widget_ != nullptr) ppi_widget_->setVisible(visible);
+    if (sim_tag_label_ != nullptr) sim_tag_label_->setVisible(visible);
+    if (target_table_ != nullptr) {
+        // 嵌进综合工作台半屏时隐藏“距离/速度”列（左侧态势表与右侧卡片已完整展示），避免挤出批号/勾选列与横向滚动条
+        target_table_->setColumnHidden(3, compact_table_);
+    }
+}
+
+void StrikeWidget::setRadarStateText(const QString& text) {
+    if (text.trimmed().isEmpty() || radar_state_text_ == text) return;
+    radar_state_text_ = text;
+    refreshTopBar();
 }
 
 void StrikeWidget::selectTrack(uint16_t trackId) {
@@ -125,10 +165,10 @@ void StrikeWidget::setRadarOnline(bool online) {
     }
     if (!online) {
         logger_.log(AuditLevel::Warn, QStringLiteral("链路告警"), QStringLiteral("-"),
-                    QStringLiteral("-"), QStringLiteral("雷达链路断开（>3s 无 0x3002），打击下发已锁定"));
+                    QStringLiteral("-"), QStringLiteral("雷达数据链路中断（超时未收到状态更新），打击下发已锁定"));
     } else {
         logger_.log(AuditLevel::Info, QStringLiteral("链路恢复"), QStringLiteral("-"),
-                    QStringLiteral("-"), QStringLiteral("雷达链路恢复正常，解除下发锁定"));
+                    QStringLiteral("-"), QStringLiteral("雷达数据链路恢复正常，解除下发锁定"));
     }
     refreshTopBar();
     refreshPpiScope();
@@ -164,14 +204,14 @@ void StrikeWidget::buildUi() {
     topColumns->addWidget(leftColumnSplit);
     topColumns->addWidget(buildMiddleGroupPane());
     topColumns->addWidget(buildRightDetailPane());
-    topColumns->setStretchFactor(0, 40);
-    topColumns->setStretchFactor(1, 30);
-    topColumns->setStretchFactor(2, 30);
+    topColumns->setStretchFactor(0, 38);
+    topColumns->setStretchFactor(1, 31);
+    topColumns->setStretchFactor(2, 31);
 
     verticalSplit->addWidget(topColumns);
     verticalSplit->addWidget(buildBottomAuditPane());
-    verticalSplit->setStretchFactor(0, 78);
-    verticalSplit->setStretchFactor(1, 22);
+    verticalSplit->setStretchFactor(0, 80);
+    verticalSplit->setStretchFactor(1, 20);
 
     wsLay->addWidget(verticalSplit, 1);
     root->addWidget(workspaceContainer, 1);
@@ -189,13 +229,13 @@ QWidget* StrikeWidget::buildTopStatusBar() {
     radar_state_dot_ = makeStatusDot(QStringLiteral("#2DA46F"), bar);
     auto* kRadar = new QLabel(QStringLiteral("雷达状态"), bar);
     kRadar->setObjectName(QStringLiteral("StatusKey"));
-    radar_state_label_ = new QLabel(QStringLiteral("搜索 0x14"), bar);
+    radar_state_label_ = new QLabel(QStringLiteral("搜索中"), bar);
     radar_state_label_->setObjectName(QStringLiteral("StatusVal"));
 
     link_dot_ = makeStatusDot(QStringLiteral("#2DA46F"), bar);
     auto* kLink = new QLabel(QStringLiteral("链路"), bar);
     kLink->setObjectName(QStringLiteral("StatusKey"));
-    link_label_ = new QLabel(QStringLiteral("正常 50 Hz"), bar);
+    link_label_ = new QLabel(QStringLiteral("数据正常"), bar);
     link_label_->setObjectName(QStringLiteral("StatusVal"));
 
     auto* kCnt = new QLabel(QStringLiteral("活跃目标"), bar);
@@ -226,9 +266,9 @@ QWidget* StrikeWidget::buildTopStatusBar() {
     lay->addWidget(vMode);
     lay->addStretch(1);
 
-    auto* simTag = new QLabel(QStringLiteral("演练注入"), bar);
-    simTag->setObjectName(QStringLiteral("MutedLabel"));
-    lay->addWidget(simTag);
+    sim_tag_label_ = new QLabel(QStringLiteral("演练注入"), bar);
+    sim_tag_label_->setObjectName(QStringLiteral("MutedLabel"));
+    lay->addWidget(sim_tag_label_);
 
     sim_link_btn_ = new QPushButton(QStringLiteral("模拟断链"), bar);
     sim_link_btn_->setObjectName(QStringLiteral("SimToggleBtn"));
@@ -311,26 +351,29 @@ QWidget* StrikeWidget::buildLeftTargetPane() {
     // 标题栏
     auto* header = new QWidget(frame);
     header->setObjectName(QStringLiteral("PaneHeader"));
-    header->setFixedHeight(38);
+    header->setFixedHeight(36);
     auto* hLay = new QHBoxLayout(header);
-    hLay->setContentsMargins(12, 0, 10, 0);
-    hLay->setSpacing(6);
+    hLay->setContentsMargins(10, 0, 8, 0);
+    hLay->setSpacing(4);
 
-    auto* title = new QLabel(QStringLiteral("威胁排序目标表"), header);
+    auto* title = new QLabel(QStringLiteral("威胁目标表"), header);
     title->setObjectName(QStringLiteral("PaneTitle"));
     hLay->addWidget(title);
     hLay->addStretch(1);
 
     filter_all_btn_ = new QPushButton(QStringLiteral("全部"), header);
     filter_all_btn_->setObjectName(QStringLiteral("SegmentedBtn"));
+    filter_all_btn_->setStyleSheet(QStringLiteral("padding: 2px 7px; font-size: 12px;"));
     filter_all_btn_->setCheckable(true);
     filter_all_btn_->setChecked(true);
 
-    filter_high_btn_ = new QPushButton(QStringLiteral("仅高威胁"), header);
+    filter_high_btn_ = new QPushButton(QStringLiteral("高威胁"), header);
     filter_high_btn_->setObjectName(QStringLiteral("SegmentedBtn"));
+    filter_high_btn_->setStyleSheet(QStringLiteral("padding: 2px 7px; font-size: 12px;"));
     filter_high_btn_->setCheckable(true);
 
-    auto* selectHighBtn = new QPushButton(QStringLiteral("勾选高威胁"), header);
+    auto* selectHighBtn = new QPushButton(QStringLiteral("选高威胁"), header);
+    selectHighBtn->setStyleSheet(QStringLiteral("padding: 2px 7px; font-size: 12px;"));
 
     connect(filter_all_btn_, &QPushButton::clicked, this, [this]() {
         only_high_threat_ = false;
@@ -352,7 +395,7 @@ QWidget* StrikeWidget::buildLeftTargetPane() {
     target_table_->setHorizontalHeaderLabels({
         QStringLiteral("选"),
         QStringLiteral("批号"),
-        QStringLiteral("目标类型"),
+        QStringLiteral("类型"),
         QStringLiteral("距离 / 速度"),
         QStringLiteral("威胁分"),
         QStringLiteral("状态"),
@@ -363,8 +406,12 @@ QWidget* StrikeWidget::buildLeftTargetPane() {
     target_table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     target_table_->setShowGrid(false);
     target_table_->setAlternatingRowColors(true);
+    target_table_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    target_table_->setWordWrap(false);
+    target_table_->setTextElideMode(Qt::ElideRight);
+    target_table_->horizontalHeader()->setMinimumSectionSize(24);
     target_table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
-    target_table_->setColumnWidth(0, 34);
+    target_table_->setColumnWidth(0, 26);
     target_table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     target_table_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
     target_table_->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
@@ -387,19 +434,21 @@ QWidget* StrikeWidget::buildMiddleGroupPane() {
 
     auto* header = new QWidget(frame);
     header->setObjectName(QStringLiteral("PaneHeader"));
-    header->setFixedHeight(38);
+    header->setFixedHeight(36);
     auto* hLay = new QHBoxLayout(header);
-    hLay->setContentsMargins(12, 0, 10, 0);
-    hLay->setSpacing(6);
+    hLay->setContentsMargins(10, 0, 8, 0);
+    hLay->setSpacing(4);
 
-    auto* title = new QLabel(QStringLiteral("打击编组与单元分配"), header);
+    auto* title = new QLabel(QStringLiteral("打击编组"), header);
     title->setObjectName(QStringLiteral("PaneTitle"));
     hLay->addWidget(title);
     hLay->addStretch(1);
 
     auto* autoBtn = new QPushButton(QStringLiteral("自动分组"), header);
     autoBtn->setObjectName(QStringLiteral("PrimaryButton"));
-    auto* clearBtn = new QPushButton(QStringLiteral("清空未下发"), header);
+    autoBtn->setStyleSheet(QStringLiteral("padding: 3px 8px; font-size: 12px;"));
+    auto* clearBtn = new QPushButton(QStringLiteral("清空未发"), header);
+    clearBtn->setStyleSheet(QStringLiteral("padding: 3px 8px; font-size: 12px;"));
 
     connect(autoBtn, &QPushButton::clicked, this, &StrikeWidget::onAutoGroup);
     connect(clearBtn, &QPushButton::clicked, this, &StrikeWidget::onClearGroups);
@@ -408,16 +457,17 @@ QWidget* StrikeWidget::buildMiddleGroupPane() {
     hLay->addWidget(clearBtn);
     lay->addWidget(header);
 
-    auto* scroll = new QScrollArea(frame);
-    scroll->setWidgetResizable(true);
-    auto* body = new QWidget(scroll);
+    unit_scroll_area_ = new QScrollArea(frame);
+    unit_scroll_area_->setWidgetResizable(true);
+    unit_scroll_area_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto* body = new QWidget(unit_scroll_area_);
     unit_cards_layout_ = new QVBoxLayout(body);
-    unit_cards_layout_->setContentsMargins(10, 10, 10, 10);
-    unit_cards_layout_->setSpacing(10);
+    unit_cards_layout_->setContentsMargins(8, 8, 8, 8);
+    unit_cards_layout_->setSpacing(8);
     unit_cards_layout_->addStretch(1);
-    scroll->setWidget(body);
+    unit_scroll_area_->setWidget(body);
 
-    lay->addWidget(scroll, 1);
+    lay->addWidget(unit_scroll_area_, 1);
 
     lay->addWidget(makeHDivider(frame));
     auto* footer = new QWidget(frame);
@@ -451,33 +501,35 @@ QWidget* StrikeWidget::buildRightDetailPane() {
 
     auto* scroll = new QScrollArea(frame);
     scroll->setWidgetResizable(true);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     auto* body = new QWidget(scroll);
     auto* bLay = new QVBoxLayout(body);
-    bLay->setContentsMargins(12, 10, 12, 10);
-    bLay->setSpacing(9);
+    bLay->setContentsMargins(10, 8, 10, 8);
+    bLay->setSpacing(6);
 
     // 选中目标抬头
     auto* topRow = new QHBoxLayout();
+    topRow->setSpacing(6);
     detail_title_ = new QLabel(QStringLiteral("未选中目标"), body);
     detail_title_->setObjectName(QStringLiteral("DetailTitle"));
+    detail_title_->setMinimumWidth(0);
     detail_badge_ = new QLabel(QStringLiteral("-"), body);
     detail_badge_->setAlignment(Qt::AlignCenter);
-    detail_badge_->setMinimumWidth(58);
-    topRow->addWidget(detail_title_);
-    topRow->addStretch(1);
+    detail_badge_->setMinimumWidth(52);
+    topRow->addWidget(detail_title_, 1);
     topRow->addWidget(detail_badge_);
     bLay->addLayout(topRow);
 
     // 2x2 物理态势指标卡片
     auto* grid = new QGridLayout();
-    grid->setSpacing(8);
+    grid->setSpacing(6);
 
     auto makeMetricBox = [body](const QString& key, QLabel** outVal) {
         auto* box = new QFrame(body);
         box->setObjectName(QStringLiteral("MetricBox"));
         auto* v = new QVBoxLayout(box);
-        v->setContentsMargins(10, 7, 10, 7);
-        v->setSpacing(2);
+        v->setContentsMargins(8, 5, 8, 5);
+        v->setSpacing(1);
         auto* k = new QLabel(key, box);
         k->setObjectName(QStringLiteral("MutedLabel"));
         auto* val = new QLabel(QStringLiteral("-"), box);
@@ -496,12 +548,13 @@ QWidget* StrikeWidget::buildRightDetailPane() {
 
     // 四维威胁分项
     auto* scoreHeader = new QHBoxLayout();
-    auto* scoreTitle = new QLabel(QStringLiteral("威胁分项依据（可解释评估）"), body);
+    scoreHeader->setSpacing(4);
+    auto* scoreTitle = new QLabel(QStringLiteral("威胁分项依据"), body);
     scoreTitle->setObjectName(QStringLiteral("StatusVal"));
+    scoreTitle->setMinimumWidth(0);
     val_total_ = new QLabel(QStringLiteral("0.0 / 100"), body);
     val_total_->setObjectName(QStringLiteral("MonoLabel"));
-    scoreHeader->addWidget(scoreTitle);
-    scoreHeader->addStretch(1);
+    scoreHeader->addWidget(scoreTitle, 1);
     scoreHeader->addWidget(val_total_);
     bLay->addLayout(scoreHeader);
 
@@ -543,9 +596,17 @@ QWidget* StrikeWidget::buildRightDetailPane() {
     bLay->addWidget(assignLabel);
 
     auto* assignRow = new QHBoxLayout();
-    assignRow->setSpacing(8);
+    assignRow->setSpacing(6);
     unit_combo_ = new QComboBox(body);
+    unit_combo_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    unit_combo_->setMinimumContentsLength(6);
+    unit_combo_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    if (auto* view = unit_combo_->view()) {
+        view->setTextElideMode(Qt::ElideNone);
+        view->setMinimumWidth(140);
+    }
     assign_btn_ = new QPushButton(QStringLiteral("加入单元"), body);
+    assign_btn_->setStyleSheet(QStringLiteral("padding: 4px 8px;"));
     connect(assign_btn_, &QPushButton::clicked, this, &StrikeWidget::onAssignSelectedToUnit);
     assignRow->addWidget(unit_combo_, 1);
     assignRow->addWidget(assign_btn_);
@@ -565,10 +626,10 @@ QWidget* StrikeWidget::buildRightDetailPane() {
     lay->addWidget(makeHDivider(frame));
     auto* bottomBar = new QWidget(frame);
     auto* bottomLay = new QVBoxLayout(bottomBar);
-    bottomLay->setContentsMargins(12, 10, 12, 10);
+    bottomLay->setContentsMargins(10, 8, 10, 8);
     dispatch_btn_ = new QPushButton(QStringLiteral("下发模拟打击指令"), bottomBar);
     dispatch_btn_->setObjectName(QStringLiteral("DangerButton"));
-    dispatch_btn_->setMinimumHeight(36);
+    dispatch_btn_->setMinimumHeight(34);
     connect(dispatch_btn_, &QPushButton::clicked, this, &StrikeWidget::onDispatchStrike);
     bottomLay->addWidget(dispatch_btn_);
     lay->addWidget(bottomBar);
@@ -646,7 +707,7 @@ void StrikeWidget::refreshTopBar() {
 
     if (radar_online_) {
         setDotColor(radar_state_dot_, QStringLiteral("#2DA46F"));
-        radar_state_label_->setText(QStringLiteral("搜索中"));
+        radar_state_label_->setText(radar_state_text_);
         setDotColor(link_dot_, QStringLiteral("#2DA46F"));
         link_label_->setText(QStringLiteral("数据正常"));
         link_label_->setStyleSheet(QStringLiteral("color:#6FD4A4; font-weight:600; font-size:12px;"));
@@ -661,56 +722,91 @@ void StrikeWidget::refreshTopBar() {
 
 void StrikeWidget::refreshTargetTable() {
     const QSignalBlocker blocker(target_table_);
-    target_table_->setRowCount(0);
+    const int savedScroll = target_table_->verticalScrollBar()->value();
+
+    std::vector<const ThreatScoredTarget*> visibleTargets;
+    visibleTargets.reserve(targets_.size());
+    for (const auto& t : targets_) {
+        if (only_high_threat_ && t.score_total < 75.0) continue;
+        visibleTargets.push_back(&t);
+    }
+
+    target_table_->setUpdatesEnabled(false);
+
+    const int newCount = static_cast<int>(visibleTargets.size());
+    const int oldCount = target_table_->rowCount();
+    if (oldCount != newCount) {
+        target_table_->setRowCount(newCount);
+    }
 
     int rowToSelect = -1;
     const QFont monoFont(QStringLiteral("Consolas"), 9);
 
-    for (const auto& t : targets_) {
-        if (only_high_threat_ && t.score_total < 75.0) continue;
-
-        const int row = target_table_->rowCount();
-        target_table_->insertRow(row);
-        target_table_->setRowHeight(row, 34);
+    for (int row = 0; row < newCount; ++row) {
+        const auto& t = *visibleTargets[static_cast<std::size_t>(row)];
+        if (target_table_->rowHeight(row) != 32) {
+            target_table_->setRowHeight(row, 32);
+        }
 
         const TargetStrikeState st = stateOf(t.track_id);
         const bool canCheck = (st == TargetStrikeState::Idle || st == TargetStrikeState::Grouped);
-
-        // 0: 勾选框
-        auto* chkContainer = new QWidget(target_table_);
-        auto* chkLay = new QHBoxLayout(chkContainer);
-        chkLay->setContentsMargins(0, 0, 0, 0);
-        chkLay->setAlignment(Qt::AlignCenter);
-        auto* chk = new QCheckBox(chkContainer);
-        chk->setEnabled(canCheck);
-        chk->setChecked(canCheck && checked_tracks_[t.track_id]);
         const uint16_t tid = t.track_id;
-        connect(chk, &QCheckBox::toggled, this, [this, tid](bool on) {
-            checked_tracks_[tid] = on;
-        });
-        chkLay->addWidget(chk);
-        target_table_->setCellWidget(row, 0, chkContainer);
+
+        // 0: 勾选框（原位复用，避免高频刷新销毁控件导致滚动与点击抖动）
+        QWidget* chkContainer = target_table_->cellWidget(row, 0);
+        QCheckBox* chk = chkContainer ? chkContainer->findChild<QCheckBox*>() : nullptr;
+        if (!chk) {
+            chkContainer = new QWidget(target_table_);
+            auto* chkLay = new QHBoxLayout(chkContainer);
+            chkLay->setContentsMargins(0, 0, 0, 0);
+            chkLay->setAlignment(Qt::AlignCenter);
+            chk = new QCheckBox(chkContainer);
+            connect(chk, &QCheckBox::toggled, this, [this, chk](bool on) {
+                const uint16_t boundId = static_cast<uint16_t>(chk->property("trackId").toUInt());
+                if (boundId != 0) checked_tracks_[boundId] = on;
+            });
+            chkLay->addWidget(chk);
+            target_table_->setCellWidget(row, 0, chkContainer);
+        }
+        {
+            const QSignalBlocker cbBlocker(chk);
+            chk->setProperty("trackId", static_cast<unsigned int>(tid));
+            chk->setEnabled(canCheck);
+            chk->setChecked(canCheck && checked_tracks_[tid]);
+        }
+
+        auto ensureItem = [this, row](int col) {
+            QTableWidgetItem* it = target_table_->item(row, col);
+            if (!it) {
+                it = new QTableWidgetItem();
+                target_table_->setItem(row, col, it);
+            }
+            return it;
+        };
 
         // 1: 批号
-        auto* idItem = new QTableWidgetItem(QStringLiteral("#%1").arg(t.track_id));
-        idItem->setData(Qt::UserRole, static_cast<int>(t.track_id));
+        auto* idItem = ensureItem(1);
+        idItem->setText(QStringLiteral("#%1").arg(tid));
+        idItem->setData(Qt::UserRole, static_cast<int>(tid));
         idItem->setFont(monoFont);
         idItem->setTextAlignment(Qt::AlignVCenter | Qt::AlignCenter);
 
         // 2: 类型
-        auto* typeItem = new QTableWidgetItem(targetTypeName(t.target_type));
+        auto* typeItem = ensureItem(2);
+        typeItem->setText(targetTypeName(t.target_type));
 
         // 3: 距离/速度
-        auto* kinItem = new QTableWidgetItem(
-            QStringLiteral("%1 km / %2 m/s")
-                .arg(t.range_m / 1000.0, 0, 'f', 2)
-                .arg(t.speed_mps, 0, 'f', 1));
+        auto* kinItem = ensureItem(3);
+        kinItem->setText(QStringLiteral("%1 km / %2 m/s")
+                             .arg(t.range_m / 1000.0, 0, 'f', 2)
+                             .arg(t.speed_mps, 0, 'f', 1));
         kinItem->setFont(monoFont);
         kinItem->setTextAlignment(Qt::AlignVCenter | Qt::AlignRight);
 
         // 4: 威胁分
-        auto* scoreItem = new QTableWidgetItem(
-            QStringLiteral("%1 [%2]").arg(t.score_total, 0, 'f', 1).arg(threatLevelLabel(t.score_total)));
+        auto* scoreItem = ensureItem(4);
+        scoreItem->setText(
+            QStringLiteral("%1[%2]").arg(t.score_total, 0, 'f', 1).arg(threatLevelLabel(t.score_total)));
         scoreItem->setFont(monoFont);
         scoreItem->setTextAlignment(Qt::AlignVCenter | Qt::AlignCenter);
         if (!t.alive) {
@@ -731,8 +827,11 @@ void StrikeWidget::refreshTargetTable() {
             stateText = QStringLiteral("待编组");
             break;
         case TargetStrikeState::Grouped: {
-            const auto* u = findUnit(assignedUnitOf(t.track_id));
+            const auto* u = findUnit(assignedUnitOf(tid));
             stateText  = u ? u->name : QStringLiteral("已编组");
+            if (compact_table_) {
+                stateText.replace(QStringLiteral("打击单元 "), QStringLiteral("单元"));
+            }
             stateColor = QColor(QStringLiteral("#60A5FA"));
             break;
         }
@@ -745,39 +844,90 @@ void StrikeWidget::refreshTargetTable() {
             stateColor = QColor(QStringLiteral("#64748B"));
             break;
         }
-        auto* stateItem = new QTableWidgetItem(stateText);
+        auto* stateItem = ensureItem(5);
+        stateItem->setText(stateText);
         stateItem->setForeground(stateColor);
         stateItem->setTextAlignment(Qt::AlignVCenter | Qt::AlignCenter);
 
+        QFont typeFont = target_table_->font();
+        typeFont.setStrikeOut(!t.alive);
+        typeItem->setFont(typeFont);
         if (!t.alive) {
-            QFont strikeFont = typeItem->font();
-            strikeFont.setStrikeOut(true);
             idItem->setForeground(QColor(QStringLiteral("#64748B")));
             typeItem->setForeground(QColor(QStringLiteral("#64748B")));
-            typeItem->setFont(strikeFont);
             kinItem->setForeground(QColor(QStringLiteral("#64748B")));
+        } else {
+            idItem->setForeground(QColor(QStringLiteral("#E2E8F0")));
+            typeItem->setForeground(QColor(QStringLiteral("#E2E8F0")));
+            kinItem->setForeground(QColor(QStringLiteral("#E2E8F0")));
         }
 
-        target_table_->setItem(row, 1, idItem);
-        target_table_->setItem(row, 2, typeItem);
-        target_table_->setItem(row, 3, kinItem);
-        target_table_->setItem(row, 4, scoreItem);
-        target_table_->setItem(row, 5, stateItem);
-
-        if (t.track_id == selected_track_id_) {
+        if (tid == selected_track_id_) {
             rowToSelect = row;
         }
     }
 
-    if (rowToSelect >= 0) {
-        target_table_->selectRow(rowToSelect);
-    } else if (target_table_->rowCount() > 0) {
-        target_table_->selectRow(0);
-        selected_track_id_ = static_cast<uint16_t>(target_table_->item(0, 1)->data(Qt::UserRole).toInt());
+    // 仅更新高亮选中行，不触发自动 scrollTo，防止高频刷新把用户滚动条拉回顶部
+    if (auto* selModel = target_table_->selectionModel()) {
+        if (rowToSelect >= 0) {
+            selModel->select(target_table_->model()->index(rowToSelect, 0),
+                             QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        } else if (newCount > 0) {
+            selModel->select(target_table_->model()->index(0, 0),
+                             QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+            selected_track_id_ = static_cast<uint16_t>(target_table_->item(0, 1)->data(Qt::UserRole).toInt());
+        } else {
+            selModel->clearSelection();
+        }
     }
+
+    target_table_->setUpdatesEnabled(true);
+    target_table_->verticalScrollBar()->setValue(savedScroll);
 }
 
 void StrikeWidget::refreshUnitCards() {
+    // 统计未分配目标（仅文案变化时更新）
+    std::vector<uint16_t> unassigned;
+    for (const auto& t : targets_) {
+        if (t.alive && stateOf(t.track_id) == TargetStrikeState::Idle) {
+            unassigned.push_back(t.track_id);
+        }
+    }
+    const QString unassignedText = unassigned.empty()
+        ? QStringLiteral("未分配活跃目标：无")
+        : QStringLiteral("未分配活跃目标（%1）：%2")
+              .arg(unassigned.size())
+              .arg(formatTrackList(unassigned));
+    if (unassigned_label_->text() != unassignedText) {
+        unassigned_label_->setText(unassignedText);
+    }
+
+    // 计算卡片内容指纹：未变化时跳过重建，彻底消除高频刷新导致的滚动条上下闪烁跳动
+    QString sig;
+    for (std::size_t idx = 0; idx < units_.size(); ++idx) {
+        const auto& u = units_[idx];
+        const auto& a = assignments_[idx];
+        sig += QStringLiteral("|U%1:%2:").arg(u.unit_id).arg(a.track_ids.size());
+        for (uint16_t tid : a.track_ids) {
+            const auto* t = findTarget(tid);
+            const int score10 = t ? static_cast<int>(t->score_total * 10.0 + 0.5) : -1;
+            const int typeVal = t ? static_cast<int>(t->target_type) : -1;
+            sig += QStringLiteral("%1/%2/%3/%4,")
+                       .arg(tid)
+                       .arg(typeVal)
+                       .arg(score10)
+                       .arg(dispatched_tracks_[tid] ? 1 : 0);
+        }
+    }
+    if (sig == unit_cards_sig_) {
+        return;
+    }
+    unit_cards_sig_ = sig;
+
+    const int savedScroll = unit_scroll_area_ ? unit_scroll_area_->verticalScrollBar()->value() : 0;
+    QWidget* container = unit_scroll_area_ ? unit_scroll_area_->widget() : nullptr;
+    if (container) container->setUpdatesEnabled(false);
+
     // 清除旧卡片（保留末尾 stretch）
     while (unit_cards_layout_->count() > 1) {
         QLayoutItem* item = unit_cards_layout_->takeAt(0);
@@ -792,18 +942,20 @@ void StrikeWidget::refreshUnitCards() {
         const auto& a = assignments_[idx];
         const int used = static_cast<int>(a.track_ids.size());
 
-        auto* card = new QFrame(this);
+        auto* card = new QFrame(container ? container : this);
         card->setObjectName(QStringLiteral("UnitCard"));
         auto* cLay = new QVBoxLayout(card);
-        cLay->setContentsMargins(12, 10, 12, 10);
-        cLay->setSpacing(8);
+        cLay->setContentsMargins(10, 8, 10, 8);
+        cLay->setSpacing(6);
 
         // 抬头行
         auto* headRow = new QHBoxLayout();
+        headRow->setSpacing(6);
         auto* nameLbl = new QLabel(u.name, card);
         nameLbl->setObjectName(QStringLiteral("PaneTitle"));
         auto* chanLbl = new QLabel(u.channel_type, card);
         chanLbl->setObjectName(QStringLiteral("MutedLabel"));
+        chanLbl->setMinimumWidth(0);
         auto* capLbl = new QLabel(QStringLiteral("%1 / %2").arg(used).arg(u.max_capacity), card);
         capLbl->setObjectName(QStringLiteral("MonoLabel"));
         if (used >= u.max_capacity) {
@@ -811,8 +963,7 @@ void StrikeWidget::refreshUnitCards() {
         }
 
         headRow->addWidget(nameLbl);
-        headRow->addWidget(chanLbl);
-        headRow->addStretch(1);
+        headRow->addWidget(chanLbl, 1);
         headRow->addWidget(capLbl);
         cLay->addLayout(headRow);
 
@@ -844,15 +995,16 @@ void StrikeWidget::refreshUnitCards() {
 
                 auto* tidLbl = new QLabel(QStringLiteral("#%1").arg(tid), card);
                 tidLbl->setObjectName(QStringLiteral("MonoLabel"));
-                tidLbl->setMinimumWidth(46);
+                tidLbl->setMinimumWidth(42);
 
                 auto* descLbl = new QLabel(
-                    t ? QStringLiteral("%1  (%2)")
+                    t ? QStringLiteral("%1 (%2)")
                             .arg(targetTypeName(t->target_type))
                             .arg(t->score_total, 0, 'f', 1)
                       : QStringLiteral("未知目标"),
                     card);
                 descLbl->setObjectName(QStringLiteral("MutedLabel"));
+                descLbl->setMinimumWidth(0);
 
                 row->addWidget(tidLbl);
                 row->addWidget(descLbl, 1);
@@ -883,20 +1035,13 @@ void StrikeWidget::refreshUnitCards() {
         unit_cards_layout_->insertWidget(static_cast<int>(idx), card);
     }
 
-    // 统计未分配目标
-    std::vector<uint16_t> unassigned;
-    for (const auto& t : targets_) {
-        if (t.alive && stateOf(t.track_id) == TargetStrikeState::Idle) {
-            unassigned.push_back(t.track_id);
-        }
-    }
-    if (unassigned.empty()) {
-        unassigned_label_->setText(QStringLiteral("未分配活跃目标：无"));
-    } else {
-        unassigned_label_->setText(
-            QStringLiteral("未分配活跃目标（%1）：%2")
-                .arg(unassigned.size())
-                .arg(formatTrackList(unassigned)));
+    if (container) container->setUpdatesEnabled(true);
+    if (unit_scroll_area_) {
+        QTimer::singleShot(0, unit_scroll_area_, [this, savedScroll]() {
+            if (unit_scroll_area_) {
+                unit_scroll_area_->verticalScrollBar()->setValue(savedScroll);
+            }
+        });
     }
 }
 
@@ -915,6 +1060,10 @@ void StrikeWidget::refreshDetailPanel() {
         bar_speed_->setValue(0);
         bar_heading_->setValue(0);
         bar_alt_->setValue(0);
+        val_range_->setText(QStringLiteral("0.0 / 35"));
+        val_speed_->setText(QStringLiteral("0.0 / 25"));
+        val_heading_->setText(QStringLiteral("0.0 / 25"));
+        val_alt_->setText(QStringLiteral("0.0 / 15"));
         return;
     }
 
@@ -969,11 +1118,11 @@ void StrikeWidget::refreshActionButtons() {
     const bool canDispatch = radar_online_ && pendingCount > 0;
     dispatch_btn_->setEnabled(canDispatch);
     if (!radar_online_) {
-        dispatch_btn_->setText(QStringLiteral("雷达断链 — 已锁定下发"));
+        dispatch_btn_->setText(QStringLiteral("雷达断链 — 已锁定"));
     } else if (pendingCount == 0) {
-        dispatch_btn_->setText(QStringLiteral("下发模拟打击指令（请先编组目标）"));
+        dispatch_btn_->setText(QStringLiteral("下发打击指令（请先编组）"));
     } else {
-        dispatch_btn_->setText(QStringLiteral("下发模拟打击指令（%1 批待下发）").arg(pendingCount));
+        dispatch_btn_->setText(QStringLiteral("下发打击指令（%1 批待发）").arg(pendingCount));
     }
 }
 
@@ -1223,10 +1372,14 @@ void StrikeWidget::onSimulateTargetLost() {
 
 void StrikeWidget::onResetScenario() {
     radar_online_ = true;
+    only_high_threat_ = false;
+    unit_cards_sig_.clear();
     {
         const QSignalBlocker blocker(sim_link_btn_);
         sim_link_btn_->setChecked(false);
     }
+    if (filter_all_btn_) filter_all_btn_->setChecked(true);
+    if (filter_high_btn_) filter_high_btn_->setChecked(false);
     targets_ = backend_->loadScenarioTargets();
     checked_tracks_.clear();
     dispatched_tracks_.clear();
@@ -1257,6 +1410,9 @@ void StrikeWidget::onTableSelectionChanged() {
 
 void StrikeWidget::onPpiTargetClicked(uint16_t trackId) {
     selected_track_id_ = trackId;
+    if (ppi_widget_) {
+        ppi_widget_->setSelectedTrack(trackId);
+    }
     // 若当前在“仅高威胁”筛选下点了非高威胁目标，切回“全部”以便表格高亮同步
     const auto* t = findTarget(trackId);
     if (only_high_threat_ && t && t->score_total < 75.0) {
@@ -1265,13 +1421,24 @@ void StrikeWidget::onPpiTargetClicked(uint16_t trackId) {
         filter_high_btn_->setChecked(false);
     }
     refreshTargetTable();
+    for (int r = 0; r < target_table_->rowCount(); ++r) {
+        if (auto* idItem = target_table_->item(r, 1);
+            idItem && static_cast<uint16_t>(idItem->data(Qt::UserRole).toInt()) == trackId) {
+            target_table_->scrollToItem(idItem, QAbstractItemView::EnsureVisible);
+            break;
+        }
+    }
     refreshDetailPanel();
     refreshActionButtons();
 }
 
 void StrikeWidget::onAuditEntryAdded(int level, const QString& formattedLine) {
     if (!audit_view_) return;
-    QTextCursor cursor = audit_view_->textCursor();
+    auto* vbar = audit_view_->verticalScrollBar();
+    const bool wasAtBottom = !vbar || vbar->value() >= vbar->maximum() - 4;
+    const int savedScroll  = vbar ? vbar->value() : 0;
+
+    QTextCursor cursor(audit_view_->document());
     cursor.movePosition(QTextCursor::End);
     QTextCharFormat fmt;
     if (level == static_cast<int>(AuditLevel::Warn)) {
@@ -1282,12 +1449,16 @@ void StrikeWidget::onAuditEntryAdded(int level, const QString& formattedLine) {
         fmt.setForeground(QColor(QStringLiteral("#CBD5E1")));
     }
     cursor.setCharFormat(fmt);
-    if (!audit_view_->toPlainText().isEmpty()) {
+    if (!audit_view_->document()->isEmpty()) {
         cursor.insertText(QStringLiteral("\n"));
     }
     cursor.insertText(formattedLine);
-    audit_view_->setTextCursor(cursor);
-    audit_view_->ensureCursorVisible();
+
+    if (wasAtBottom) {
+        if (vbar) vbar->setValue(vbar->maximum());
+    } else if (vbar) {
+        vbar->setValue(savedScroll);
+    }
 }
 
 const ThreatScoredTarget* StrikeWidget::findTarget(uint16_t trackId) const {
