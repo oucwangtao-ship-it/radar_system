@@ -94,7 +94,7 @@ StrikeWidget::StrikeWidget(std::unique_ptr<IStrikeBackend> backend,
     refreshAll();
     logger_.log(AuditLevel::Info, QStringLiteral("系统就绪"), QStringLiteral("-"),
                 QStringLiteral("%1 批目标").arg(targets_.size()),
-                QStringLiteral("打击控制台已初始化（模拟模式），审计日志写入 %1").arg(logger_.filePath()));
+                QStringLiteral("打击控制台已就绪，已加载 %1 个打击单元").arg(units_.size()));
 }
 
 void StrikeWidget::setTargets(const std::vector<ThreatScoredTarget>& targets) {
@@ -582,11 +582,11 @@ QWidget* StrikeWidget::buildBottomAuditPane() {
 
     auto* title = new QLabel(QStringLiteral("操作审计日志"), header);
     title->setObjectName(QStringLiteral("PaneTitle"));
-    auto* fileBadge = new QLabel(QStringLiteral("实时落盘：strike_audit.log"), header);
+    auto* fileBadge = new QLabel(QStringLiteral("操作自动留痕"), header);
     fileBadge->setObjectName(QStringLiteral("MutedLabel"));
 
     auto* clearViewBtn = new QPushButton(QStringLiteral("清空视图"), header);
-    clearViewBtn->setToolTip(QStringLiteral("仅清空界面显示，不删除 strike_audit.log 文件记录"));
+    clearViewBtn->setToolTip(QStringLiteral("仅清空界面显示，不删除已保存的操作审计记录"));
     connect(clearViewBtn, &QPushButton::clicked, this, [this]() {
         if (audit_view_) audit_view_->clear();
     });
