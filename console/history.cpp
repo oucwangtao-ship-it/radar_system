@@ -17,13 +17,17 @@ static bool knownLevel(std::string_view level) {
 }
 
 static bool parseLine(std::string_view line, HistoryEntry& entry) {
-    constexpr std::string_view marker = " offline ";
-    const auto pos = line.find(marker);
+    const auto pos = line.find(' ');
     if (pos == line.npos || pos == 0) return false;
     const auto end = line.data() + pos;
     const auto time = std::from_chars(line.data(), end, entry.timestamp);
     if (time.ec != std::errc{} || time.ptr != end || entry.timestamp < 0) return false;
-    line.remove_prefix(pos + marker.size());
+    line.remove_prefix(pos + 1);
+    if (line.substr(0, 8) == "offline ") line.remove_prefix(8);
+    else if (line.substr(0, 4) == "udp ") {
+        entry.udp = true;
+        line.remove_prefix(4);
+    } else return false;
     const auto space = line.find(' ');
     if (space == line.npos || !knownGroup(line.substr(0, space))) return false;
     entry.group = line.substr(0, space);

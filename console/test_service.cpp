@@ -48,6 +48,15 @@ int main() {
     CHECK(recent.entries[3].message.find("event=success") != std::string::npos);
     CHECK(app.history({"position", "invalid longitude", 1}).entries.size() == 1);
 
+    // 只写入样例事件，验证两类日志可共存。
+    ConsoleService remote("remote", ConsoleService::Mode::udp);
+    remote.logLive("test-retry", 2);
+    remote.logLive("test-rejected", 3);
+    const auto mixed = remote.history({"session", "", 3});
+    CHECK(mixed.entries.size() == 3 && !mixed.entries[0].udp);
+    CHECK(mixed.entries[1].udp && mixed.entries[1].level == "WARN");
+    CHECK(mixed.entries[2].udp && mixed.entries[2].level == "ERROR");
+
     // 模拟文件不可写，原配置仍能回读。
     std::filesystem::create_directories("blocked/radar_cfg.network.tmp");
     std::filesystem::current_path("blocked");

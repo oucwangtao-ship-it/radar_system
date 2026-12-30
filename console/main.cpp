@@ -177,7 +177,7 @@ int runRemote(int argc, char** argv) {
     const QString host = target.left(colon);
     if (!portOk || port == 0) return 2;
 
-    ConsoleService service("remote");
+    ConsoleService service("remote", ConsoleService::Mode::udp);
     if (!service.logOk()) {
         std::cerr << "Cannot open radar_cfg.log in current directory\n";
         return 4;
@@ -196,7 +196,7 @@ int runRemote(int argc, char** argv) {
         const QString line = QString("live kind=%1 seq=%2 retries=%3 elapsed=%4ms %5")
             .arg(static_cast<int>(ev.kind)).arg(ev.seq).arg(ev.retries)
             .arg(ev.elapsedMs).arg(ev.detail);
-        service.logLive(line.toStdString());
+        service.logLive(line.toStdString(), ev.logCode());
         std::cout << line.toStdString() << '\n';
         using K = radar::cfg::LiveEvent::Kind;
         if (ev.kind == K::success || ev.kind == K::rejected ||

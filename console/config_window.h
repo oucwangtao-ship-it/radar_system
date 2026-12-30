@@ -8,10 +8,12 @@ class QLineEdit;
 class QPushButton;
 class QTableWidget;
 class QTabWidget;
+class QTimer;
 class QVBoxLayout;
 
 namespace radar::cfg {
 class LiveLink;
+class SweepLogo;
 class ConfigWindow : public QWidget {
 public:
     explicit ConfigWindow(LiveLink* live = nullptr);
@@ -21,7 +23,10 @@ private:
     ConsoleService service_;
     LiveLink* live_ = nullptr;
     StatusExample sample_ = StatusExample::standby;
-    QLabel *link_, *endpoint_, *status_, *feedback_, *count_;
+    QLabel *link_, *endpoint_, *feedback_, *count_;
+    std::array<QLabel*, 5> metrics_{};
+    QLabel* modeNote_;
+    SweepLogo* logo_;
     QComboBox *task_, *scenario_, *group_, *level_;
     QPushButton *toggle_, *play_;
     QLineEdit* keyword_;
@@ -35,8 +40,14 @@ private:
     void buildParameters(QVBoxLayout* root);
     void updateTab();
     void fillFields();
-    void clearComparison();
-    enum class FormAction { load, reset, save, compare };
+    void previewParameters();
+    void updateInputColumn();
+    QPushButton *useExample_, *applyVirtual_, *readVirtual_, *pause_;
+    QTimer* reports_;
+    void refreshReport();
+    void fillReference(bool sample);
+    void updateVirtualControls();
+    enum class FormAction { load, reset, save, compare, apply };
     void changeParameters(FormAction action);
     void showComparison();
 
@@ -46,6 +57,9 @@ private:
     void play();
     void refreshStatus();
     void refreshHistory();
+    QPushButton* exportLog_;
+    void exportHistory();
+    void transferProfile(bool importing);
     void notify(QString message, bool error = false);
 };
 

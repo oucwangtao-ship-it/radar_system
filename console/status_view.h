@@ -22,6 +22,6 @@ struct StatusView {
     std::optional<RadarSnapshot> radar;
 };
 
-StatusView sampleStatus(VirtualSession::State link, StatusExample example);
+StatusView sampleStatus(VirtualSession::State link, StatusExample example, unsigned report = 0);
 std::string describeStatus(const StatusView& view);
 }
