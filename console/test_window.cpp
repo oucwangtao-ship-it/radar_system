@@ -1,6 +1,9 @@
 #include "config_window.h"
+#include "simulation_window.h"
 #include "live_link.h"
 #include "profile.h"
+#include "dashboard.h"
+#include <QMessageBox>
 #include <QApplication>
 #include <QCheckBox>
 #include <QScrollArea>
@@ -60,6 +63,19 @@ int main(int argc, char** argv) {
         window.show();
         app.processEvents();
         CHECK(window.grab().save(cwd + "/cfg-startup.png"));
+        // 直接测试实际确认框，不依赖系统文件选择器。
+        bool dialogOk = false;
+        QTimer::singleShot(0, &window, [&] {
+            auto box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (!box) return;
+            dialogOk = !box->windowFlags().testFlag(Qt::WindowContextHelpButtonHint) &&
+                box->defaultButton() && box->defaultButton()->text() == "取消" &&
+                box->escapeButton() == box->defaultButton() &&
+                box->palette().color(QPalette::Window).lightness() < 100 &&
+                box->grab().save(cwd + "/cfg-import-confirm.png");
+            box->reject();
+        });
+        CHECK(!radar::cfg::confirmProfileImport(&window) && dialogOk);
         auto toggle = window.findChild<QPushButton*>("toggle");
         auto task = window.findChild<QComboBox*>("task");
         auto scenario = window.findChild<QComboBox*>("scenario");
@@ -137,6 +153,28 @@ int main(int argc, char** argv) {
         app.processEvents();
         CHECK(window.findChild<QScrollArea*>()->horizontalScrollBar()->maximum() == 0);
         CHECK(window.grab().save(cwd + "/cfg-compact.png"));
+        CHECK(history->height() >= 120);
+        auto scroll = history->verticalScrollBar();
+        CHECK(scroll->maximum() > 0);
+        scroll->setValue(1);
+        const auto first = history->item(0, 0);
+        CHECK(QMetaObject::invokeMethod(timer, "timeout"));
+        CHECK(scroll->value() == 1 && first == history->item(0, 0));
+        // 新日志插入后，首行和选中项仍对应原来的记录。
+        auto clear = window.findChild<QPushButton*>("clearFilters");
+        CHECK(clear);
+        radar::cfg::ConsoleService writer;
+        writer.logLive("selected-entry");
+        writer.logLive("anchor-entry");
+        writer.logLive("newest-entry");
+        clear->click();
+        history->setCurrentCell(2, 3);
+        scroll->setValue(1);
+        writer.logLive("inserted-entry");
+        clear->click();
+        CHECK(scroll->value() == 2 && history->item(2, 3)->text().contains("anchor-entry"));
+        CHECK(history->currentRow() == 3 && history->currentColumn() == 3);
+        CHECK(history->currentItem()->text().contains("selected-entry"));
         field(3)->setText("0");
         save->click();
         CHECK(feedback->text().contains("端口"));
@@ -173,7 +211,6 @@ int main(int argc, char** argv) {
         level->setCurrentText("ERROR");
         CHECK(history->rowCount() == 1 && history->item(0, 3)->text().contains("timeout"));
         auto output = window.findChild<QPushButton*>("exportLog");
-        auto clear = window.findChild<QPushButton*>("clearFilters");
         auto keyword = window.findChild<QLineEdit*>("keyword");
         CHECK(output && clear && keyword && output->isEnabled());
         output->click();
@@ -233,6 +270,99 @@ int main(int argc, char** argv) {
         CHECK(window.findChild<QPushButton*>("applyVirtual")->isHidden());
         CHECK(window.findChild<QLabel*>("feedback")->text().contains("尚未绑定"));
         CHECK(window.findChild<QComboBox*>("task")->count() == 5);
+    }
+    {
+        radar::cfg::LiveLink link;
+        CHECK(link.bindTarget("127.0.0.1:26389"));
+        radar::cfg::ConfigWindow window(&link);
+        CHECK(window.findChild<QLineEdit*>("field1_0")->text() == "127.0.0.1");
+        CHECK(window.findChild<QLineEdit*>("field1_3")->text() == "26389");
+        auto toggle = window.findChild<QPushButton*>("toggle");
+        toggle->click();
+        CHECK(!link.isBound());
+        toggle->click();
+        CHECK(link.isBound() && link.targetText() == "127.0.0.1:26389");
+    }
+    {
+        radar::cfg::SimulationWindow ui(temp.filePath("window.json"));
+        ui.setAttribute(Qt::WA_DontShowOnScreen);
+        ui.show();
+        auto runMode = ui.findChild<QComboBox*>("runMode");
+        auto logTable = ui.findChild<QTableWidget*>("events");
+        CHECK(runMode && runMode->currentIndex() == 0 && logTable);
+        CHECK(logTable->findItems("[示例]", Qt::MatchContains).isEmpty());
+        runMode->setCurrentIndex(1);
+        CHECK(logTable->findItems("[示例]", Qt::MatchContains).size() == 5);
+        app.processEvents();
+        CHECK(ui.grab().save(cwd + "/cfg-demo.png"));
+        runMode->setCurrentIndex(0);
+        CHECK(logTable->findItems("[示例]", Qt::MatchContains).isEmpty());
+        for (auto size : {QSize(1208, 850), QSize(860, 700)}) {
+            ui.resize(size);
+            for (int i = 0; i < 8; ++i) {
+                auto button = ui.findChild<QPushButton*>("page" + QString::number(i));
+                CHECK(button);
+                button->click();
+                app.processEvents();
+                CHECK(ui.findChild<QStackedWidget*>()->currentIndex() == i);
+                CHECK(ui.grab().save(cwd + QString("/make-%1-%2.png").arg(size.width()).arg(i)));
+            }
+        }
+        auto lon = ui.findChild<QLineEdit*>("v0");
+        auto save = ui.findChild<QPushButton*>("save0");
+        CHECK(lon && save);
+        lon->setText("181");
+        CHECK(!save->isEnabled());
+        lon->setText("120");
+        CHECK(save->isEnabled());
+        save->click();
+        auto sync = ui.findChild<QPushButton*>("sync0");
+        auto send = ui.findChild<QPushButton*>("send0");
+        auto result = ui.findChild<QTableWidget*>("compare0");
+        auto mode = ui.findChild<QComboBox*>("replyMode");
+        CHECK(sync && send && result && mode);
+        sync->click();
+        CHECK(result->item(0, 4)->text() == "回读差异");
+        send->click();
+        CHECK(result->item(0, 4)->text() == "待回读");
+        sync->click();
+        CHECK(result->item(0, 4)->text() == "一致");
+        mode->setCurrentIndex(2);
+        sync->click();
+        CHECK(result->item(0, 4)->text() == "失败" && result->item(0, 3)->text() == "120°");
+        mode->setCurrentIndex(0);
+        lon->setText("121");
+        ui.findChild<QPushButton*>("readAll")->click();
+        CHECK(lon->text() == "121");
+        ui.findChild<QPushButton*>("page7")->click();
+        ui.findChild<QListWidget*>("files")->setCurrentRow(1);
+        CHECK(!ui.findChild<QPushButton*>("apply")->isEnabled());
+        auto closeWith = [&](QString choice) {
+            QTimer::singleShot(0, &ui, [choice] {
+                auto box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box) return;
+                for (auto b : box->buttons()) {
+                    if (b->text() == choice) {
+                        b->click();
+                        return;
+                    }
+                }
+                box->reject();
+            });
+            return ui.close();
+        };
+        CHECK(!closeWith("取消") && lon->text() == "121");
+        lon->setText("200");
+        CHECK(!closeWith("保存并退出") && lon->isVisible());
+        lon->setText("121");
+        CHECK(closeWith("保存并退出"));
+        radar::cfg::Simulation reloaded(temp.filePath("window.json"));
+        CHECK(reloaded.saved[0] == "121");
+        ui.show();
+        lon->setText("122");
+        CHECK(closeWith("放弃修改"));
+        radar::cfg::Simulation discarded(temp.filePath("window.json"));
+        CHECK(discarded.saved[0] == "121");
     }
     const auto last = radar::cfg::ConsoleService::history({"app", "", 1});
     CHECK(!last.entries.empty() && last.entries.back().message == "shutdown exit=0");

@@ -1,6 +1,8 @@
 #include "dashboard.h"
 #include <QLabel>
 #include <QPainter>
+#include <QMessageBox>
+#include <QPushButton>
 #include <QVBoxLayout>
 
 namespace radar::cfg {
@@ -126,10 +128,27 @@ QLabel* heading(const QString& name) {
     return label;
 }
 
+bool confirmProfileImport(QWidget* parent) {
+    QMessageBox dialog(QMessageBox::NoIcon, "导入配置",
+        "将替换位置、网络和静默区的当前输入。已保存文件及模拟值不会改变。继续吗？",
+        QMessageBox::NoButton, parent);
+    dialog.setWindowFlag(Qt::WindowContextHelpButtonHint, false);
+    auto confirm = dialog.addButton("确认导入", QMessageBox::AcceptRole);
+    auto cancel = dialog.addButton("取消", QMessageBox::RejectRole);
+    confirm->setProperty("primary", true);
+    dialog.setDefaultButton(cancel);
+    dialog.setEscapeButton(cancel);
+    dialog.exec();
+    return dialog.clickedButton() == confirm;
+}
+
 QString dashboardStyle() {
     return QStringLiteral(R"(
         #configWindow, QScrollArea, #body { background:#090f18; border:0; }
         QWidget { color:#e0eaf6; font-size:14px; font-family:"Microsoft YaHei UI","Microsoft YaHei","Segoe UI",sans-serif; }
+        QMessageBox, QDialog { background:#111c2a; color:#e0eaf6; }
+        QMessageBox QLabel { background:transparent; color:#e0eaf6; }
+        QMessageBox QPushButton { min-width:76px; min-height:32px; }
         QFrame#panel { background:#111c2a; border:1px solid #25394d; border-radius:7px; }
         QFrame#header { background:qlineargradient(x1:0,y1:0,x2:1,y2:0,
             stop:0 #102b3c, stop:0.52 #101d2e, stop:1 #101a27);
@@ -167,6 +186,11 @@ QString dashboardStyle() {
         QTableWidget::item { padding:0 6px; }
         QHeaderView, QTableCornerButton::section { background:#1a2b3d; }
         QHeaderView::section { background:#1a2b3d; color:#a9bfd7; border:0; padding:6px; font-weight:600; }
+        QScrollBar:horizontal { height:9px; background:#0c1521; }
+        QScrollBar::handle:horizontal { background:#39536d; min-width:24px; border-radius:4px; }
+        QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width:0; }
+        QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background:transparent; }
+        QAbstractScrollArea::corner { background:#111c2a; }
         QScrollBar:vertical { width:9px; background:#0c1521; }
         QScrollBar::handle:vertical { background:#39536d; min-height:24px; border-radius:4px; }
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }

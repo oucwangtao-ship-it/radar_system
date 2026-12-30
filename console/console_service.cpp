@@ -94,8 +94,12 @@ ConsoleService::ConsoleService(std::string scenario, Mode mode)
 
 Feedback ConsoleService::record(std::string_view group, Feedback feedback, bool warning) {
     const char* level = warning || feedback.code == 2 ? "WARN" : feedback.code == 0 ? "INFO" : "ERROR";
+    // 一条事件始终占一行，避免换行被历史解析器当成新记录。
+    auto line = feedback.message;
+    for (char& ch : line)
+        if (ch == '\r' || ch == '\n') ch = ' ';
     log_ << std::time(nullptr) << (mode_ == Mode::udp ? " udp " : " offline ") << group << " [" << level << "] "
-         << feedback.message << std::endl;
+         << line << std::endl;
     if (!log_) return {4, "Log write failed"};
     return feedback;
 }

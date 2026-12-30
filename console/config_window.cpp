@@ -1,7 +1,10 @@
 #include "config_window.h"
+#include "simulation_window.h"
 #include "dashboard.h"
 #include <QCheckBox>
 #include <QScreen>
+#include <QScrollBar>
+#include <iostream>
 #include <QScrollArea>
 #include "live_link.h"
 #include <iterator>
@@ -51,6 +54,14 @@ ConfigWindow::ConfigWindow(LiveLink* live)
     root->setSpacing(compact ? 5 : 9);
     scroll->setWidget(body);
     buildSession(root);
+    // 命令行仅指定地址和端口，先同步表单，不写磁盘配置。
+    if (live_ && live_->targetPort()) {
+        auto net = service_.network();
+        net[0] = live_->targetHost().toStdString();
+        net[3] = std::to_string(live_->targetPort());
+        if (NetworkSpec::validate(net) != ConfigError::none) net[1] = "255.255.255.255";
+        service_.setNetwork(net);
+    }
     buildParameters(root);
     feedback_ = new QLabel;
     feedback_->setObjectName("feedback");
@@ -242,13 +253,11 @@ void ConfigWindow::toggleLink() {
     if (live_) {
         if (live_->isBound()) {
             live_->close();
-            notify("已断开真 UDP 链路。");
         } else {
             const auto& net = service_.network();
-            bool portOk = false;
-            const quint16 port = text(net[3]).toUShort(&portOk);
-            if (!portOk || !live_->setTarget(text(net[0]), port) || !live_->bind(0)) {
-                notify("真链路目标无效，请检查网络页 IP 与端口。", true);
+            const QString target = text(net[0]) + ":" + text(net[3]);
+            if (!live_->bindTarget(target)) {
+                notify("UDP 绑定失败，请检查本地端口与目标地址。", true);
                 return;
             }
             notify(QString("本地 UDP 已绑定，目标地址：%1").arg(live_->targetText()));
@@ -275,7 +284,7 @@ void ConfigWindow::play() {
         const uint16_t ids[] = {MsgId::MSG_CMD_STANDBY, MsgId::MSG_CMD_SEARCH,
                                 MsgId::MSG_CMD_TRACK, MsgId::MSG_CMD_DEPLOY,
                                 MsgId::MSG_CMD_DEPLOY};
-        const uint8_t tasks[] = {1, 1, 1, 1, 0};
+        const uint8_t tasks[] = {0, 1, 1, 1, 0};
         if (idx < 0 || idx >= 5) {
             notify("真链路任务项无效。", true);
             return;
@@ -284,7 +293,7 @@ void ConfigWindow::play() {
         const bool ok = (idx == 2)
             ? live_->sendTrackCommand(1, 0, 0, 0, 0, 0, 0)
             : live_->sendSimpleCommand(ids[idx], tasks[idx]);
-        if (!ok) notify("真链路未就绪，请先连接雷达。", true);
+        if (!ok && !live_->isBound()) notify("本地 UDP 尚未绑定。", true);
         return;
     }
     // 先检查选择，避免空索引触发模拟事件或越界访问。
@@ -422,7 +431,7 @@ void ConfigWindow::buildHistory(QVBoxLayout* root) {
     history_->setAlternatingRowColors(true);
     history_->setShowGrid(false);
     history_->setWordWrap(false);
-    history_->setMinimumHeight(screen()->availableGeometry().height() < 840 ? 68 : 94);
+    history_->setMinimumHeight(32 + 3 * 29 + 2);
     history_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
     logs->addWidget(history_, 1);
     connect(reload, &QPushButton::clicked, this, &ConfigWindow::refreshHistory);
@@ -437,31 +446,63 @@ void ConfigWindow::buildHistory(QVBoxLayout* root) {
 void ConfigWindow::refreshHistory() {
     const auto result = service_.history({group_->currentData().toString().toStdString(),
         keyword_->text().toStdString(), 100, level_->currentIndex() ? level_->currentText().toStdString() : ""});
-    history_->setRowCount(0);
+    auto* scroll = history_->verticalScrollBar();
+    const int offset = scroll->value();
+    const int column = history_->currentColumn();
+    const int selected = history_->currentRow();
+    // 浏览旧记录时以原首行为锚点，新增日志不抢走滚动位置。
+    const auto rowText = [this](int row) {
+        QStringList fields;
+        for (int i = 0; i < 4; ++i) fields << history_->item(row, i)->text();
+        return fields;
+    };
+    const auto anchor = offset > 0 && offset < history_->rowCount() ? rowText(offset) : QStringList{};
+    const auto selection = selected >= 0 ? rowText(selected) : QStringList{};
+    history_->setRowCount(static_cast<int>(result.entries.size()));
     exportLog_->setEnabled(!result.entries.empty() && result.status == HistoryResult::Status::ok);
     if (result.status != HistoryResult::Status::ok) {
+        history_->setRowCount(0);
         count_->setText("日志读取失败");
         return;
     }
     count_->setText(result.entries.empty() ? "无匹配记录" : QString("最近 %1 条").arg(result.entries.size()));
     count_->setToolTip({});
     if (result.skipped) count_->setToolTip(QString("跳过 %1 条损坏记录").arg(result.skipped));
-    for (auto it = result.entries.rbegin(); it != result.entries.rend(); ++it) {
-        const int row = history_->rowCount();
-        history_->insertRow(row);
+    int row = 0;
+    int nextOffset = -1, nextSelected = -1;
+    for (auto it = result.entries.rbegin(); it != result.entries.rend(); ++it, ++row) {
         const QString values[] = {
             QDateTime::fromSecsSinceEpoch(it->timestamp).toString("yyyy-MM-dd HH:mm:ss"),
             text(it->level), text(it->group), (it->udp ? "[UDP] " : "") + text(it->message)};
         for (int i = 0; i < 4; ++i) {
-            auto cell = new QTableWidgetItem(values[i]);
+            auto cell = history_->item(row, i);
+            if (!cell) {
+                cell = new QTableWidgetItem;
+                history_->setItem(row, i, cell);
+            }
+            if (cell->text() == values[i]) continue;
+            cell->setText(values[i]);
+            cell->setData(Qt::ForegroundRole, QVariant());
             cell->setToolTip(values[i]);
             if (i == 1 && it->level == "ERROR") cell->setForeground(QColor("#ff808b"));
             if (i == 1 && it->level == "WARN") cell->setForeground(QColor("#ffbf65"));
             if (i == 1 && it->level == "INFO") cell->setForeground(QColor("#50d3ed"));
-            history_->setItem(row, i, cell);
         }
+        // 逐列匹配，避免 Qt 5.15 的 QStringList 比较依赖旧版 MSVC 迭代器。
+        const auto matches = [&values](const QStringList& fields) {
+            if (fields.size() != 4) return false;
+            for (int i = 0; i < 4; ++i)
+                if (fields.at(i) != values[i]) return false;
+            return true;
+        };
+        if (matches(anchor) &&
+            (nextOffset < 0 || qAbs(row - offset) < qAbs(nextOffset - offset))) nextOffset = row;
+        if (matches(selection) &&
+            (nextSelected < 0 || qAbs(row - selected) < qAbs(nextSelected - selected))) nextSelected = row;
     }
-    history_->scrollToTop();
+    if (selected >= 0 && nextSelected != selected)
+        history_->setCurrentCell(nextSelected, column);
+    scroll->setValue(nextOffset < 0 ? offset : nextOffset);
 }
 
 void ConfigWindow::exportHistory() {
@@ -517,24 +558,38 @@ static void selectWorkingDirectory() {
 int runWindow(int argc, char** argv) {
     QStringList raw;
     for (int i = 1; i < argc; ++i) raw << QString::fromLocal8Bit(argv[i]);
-    QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
-    QApplication app(argc, argv);
-    selectWorkingDirectory();
-    LiveLink* live = nullptr;
-    for (int i = 0; i + 1 < raw.size(); ++i) {
-        if (raw[i] != "--remote") continue;
-        const QString target = raw[++i];
-        const int colon = target.lastIndexOf(':');
-        bool ok = false;
-        const quint16 port = colon > 0 ? target.mid(colon + 1).toUShort(&ok) : 0;
-        if (!ok || port == 0) continue;
-        live = new LiveLink(&app);
-        if (!live->bind(0) || !live->setTarget(target.left(colon), port)) {
-            delete live;
-            live = nullptr;
+    const int index = raw.indexOf("--remote");
+    QString target;
+    if (index >= 0) {
+        QHostAddress address;
+        quint16 port = 0;
+        target = raw.value(index + 1);
+        if (raw.count("--remote") != 1 || raw.contains("--classic") ||
+            !LiveLink::parseEndpoint(target, address, port)) {
+            std::cerr << "Expected one --remote IPv4:PORT (1..65535)\n";
+            return 2;
         }
     }
-    ConfigWindow window(live);
+    QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
+    QApplication::setAttribute(Qt::AA_DisableWindowContextHelpButton);
+    QApplication app(argc, argv);
+    selectWorkingDirectory();
+    if (index >= 0) {
+        LiveLink live;
+        if (!live.bindTarget(target)) {
+            std::cerr << "UDP bind failed\n";
+            return 4;
+        }
+        ConfigWindow window(&live);
+        window.show();
+        return app.exec();
+    }
+    if (!raw.contains("--classic")) {
+        SimulationWindow simulation;
+        simulation.show();
+        return app.exec();
+    }
+    ConfigWindow window;
     window.show();
     return app.exec();
 }

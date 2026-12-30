@@ -2,7 +2,6 @@
 #include "dashboard.h"
 #include "profile.h"
 #include <QFileDialog>
-#include <QMessageBox>
 #include <QStyle>
 #include <QComboBox>
 #include <QFormLayout>
@@ -192,9 +191,7 @@ void ConfigWindow::transferProfile(bool importing) {
             service_.logProfile(true, false);
             return notify(error + " 原表单已保留。", true);
         }
-        if (QMessageBox::question(this, "导入配置",
-            "将替换位置、网络和静默区的当前输入。已保存文件及模拟值不会改变。继续吗？",
-            QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) return;
+        if (!confirmProfileImport(this)) return;
     }
     transfer(Position, profile.position);
     transfer(Network, profile.network);
